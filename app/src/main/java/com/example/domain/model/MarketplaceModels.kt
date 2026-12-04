@@ -2,9 +2,6 @@ package com.example.domain.model
 
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.IgnoreExtraProperties
 
 enum class UserRole { USER, DEVELOPER, SUPER_ADMIN }
 
@@ -17,9 +14,8 @@ enum class SecurityStatus { VERIFIED, CHECKSUM_ONLY, PENDING_REVIEW, FLAGGED }
 enum class ReportStatus { OPEN, REVIEWED, RESOLVED, DISMISSED }
 
 @Keep
-@IgnoreExtraProperties
 data class UserProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val displayName: String = "",
     val email: String = "",
@@ -37,9 +33,8 @@ data class UserProfile(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class DeveloperProfile(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val studioName: String = "",
     val bio: String = "",
@@ -66,9 +61,8 @@ data class DeveloperProfile(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class TariffPlan(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val name: String = "",
     val description: String = "",
     val priceLabel: String = "Bepul",
@@ -85,9 +79,8 @@ data class TariffPlan(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class StoreReleaseInfo(
-    @DocumentId val id: String = "latest",
+    val id: String = "latest",
     val versionName: String = "1.0.0",
     val versionCode: Long = 1L,
     val apkUrl: String = "",
@@ -100,9 +93,8 @@ data class StoreReleaseInfo(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class MarketplaceApp(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val packageName: String = "",
     val title: String = "",
     val shortDescription: String = "",
@@ -149,58 +141,11 @@ data class MarketplaceApp(
         get() = enumValues<SecurityStatus>().firstOrNull { it.name == securityStatus }
             ?: SecurityStatus.PENDING_REVIEW
 
-    fun toCreateMap(includeTimestamps: Boolean = true): Map<String, Any> {
-        val base = mutableMapOf<String, Any?>(
-            "packageName" to packageName,
-            "title" to title,
-            "shortDescription" to shortDescription,
-            "description" to description,
-            "developerId" to developerId,
-            "developerName" to developerName,
-            "categoryId" to categoryId,
-            "categoryName" to categoryName,
-            "iconUrl" to iconUrl.ifBlank { null },
-            "apkUrl" to apkUrl,
-            "sha256" to sha256,
-            "signingCertSha256" to signingCertSha256.ifBlank { null },
-            "versionName" to versionName,
-            "versionCode" to versionCode,
-            "fileSizeBytes" to fileSizeBytes,
-            "minAndroidVersion" to minAndroidVersion,
-            "minSdk" to minSdk,
-            "permissions" to permissions.take(40),
-            "screenshotUrls" to screenshotUrls.take(10),
-            "changelog" to changelog,
-            "status" to status,
-            "securityStatus" to securityStatus,
-            "adminFeedback" to adminFeedback.ifBlank { null },
-            "downloadCount" to downloadCount,
-            "ratingAvg" to ratingAvg,
-            "ratingCount" to ratingCount,
-            "featured" to featured,
-            "trendingScore" to trendingScore,
-            "editorChoice" to editorChoice,
-            "appOfTheDay" to appOfTheDay,
-            "hasBeta" to hasBeta,
-            "betaVersionName" to betaVersionName.ifBlank { null },
-            "betaVersionCode" to (if (hasBeta) betaVersionCode else null),
-            "betaApkUrl" to betaApkUrl.ifBlank { null },
-            "betaSha256" to betaSha256.ifBlank { null },
-            "tags" to tags.take(12)
-        )
-        if (includeTimestamps) {
-            base["createdAt"] = FieldValue.serverTimestamp()
-            base["updatedAt"] = FieldValue.serverTimestamp()
-        }
-        @Suppress("UNCHECKED_CAST")
-        return base.filterValues { it != null } as Map<String, Any>
-    }
 }
 
 @Keep
-@IgnoreExtraProperties
 data class AppVersionRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val appId: String = "",
     val developerId: String = "",
     val appStatus: String = AppStatus.PENDING.name,
@@ -216,9 +161,8 @@ data class AppVersionRecord(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class MarketplaceCategory(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val slug: String = "",
     val nameUz: String = "",
     val nameRu: String = "",
@@ -239,9 +183,8 @@ data class MarketplaceCategory(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class AppReview(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val appId: String = "",
     val userId: String = "",
     val userName: String = "",
@@ -254,9 +197,8 @@ data class AppReview(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class FavoriteEntry(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val appId: String = "",
     val folderId: String = "",
@@ -264,9 +206,8 @@ data class FavoriteEntry(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class FavoriteFolder(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val name: String = "",
     val colorHex: String = "#2979FF",
@@ -275,9 +216,8 @@ data class FavoriteFolder(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class AppCollection(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val titleUz: String = "",
     val titleRu: String = "",
     val titleEn: String = "",
@@ -297,9 +237,8 @@ data class AppCollection(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class MarketplaceBanner(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val title: String = "",
     val subtitle: String = "",
     val badge: String = "",
@@ -314,9 +253,8 @@ data class MarketplaceBanner(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class MarketplaceNotification(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val type: String = "ANNOUNCEMENT",
     val title: String = "",
@@ -327,9 +265,8 @@ data class MarketplaceNotification(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class AnnouncementItem(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val title: String = "",
     val body: String = "",
     val targetAudience: String = "ALL",
@@ -340,9 +277,8 @@ data class AnnouncementItem(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class MarketplaceReport(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val reporterId: String = "",
     val targetType: String = "APP",
     val targetId: String = "",
@@ -356,9 +292,8 @@ data class MarketplaceReport(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class AdminActionLog(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val adminId: String = "",
     val adminEmail: String = "",
     val action: String = "",
@@ -369,9 +304,8 @@ data class AdminActionLog(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class DownloadCloudRecord(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val appId: String = "",
     val appTitle: String = "",
@@ -386,18 +320,16 @@ data class DownloadCloudRecord(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class SearchHistoryItem(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val query: String = "",
     val createdAt: Timestamp? = null
 )
 
 @Keep
-@IgnoreExtraProperties
 data class UserPreferencesCloud(
-    @DocumentId val id: String = "",
+    val id: String = "",
     val userId: String = "",
     val language: String = "uz",
     val themeMode: String = "DARK",
