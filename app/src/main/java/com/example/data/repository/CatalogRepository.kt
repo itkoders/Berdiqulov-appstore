@@ -47,14 +47,14 @@ class CatalogRepository(
         if(cachedAppDao.count()==0)cachedAppDao.upsertAll(InitialCatalogData.apps.map{CachedAppEntity.fromDomain(it)})
         if(cachedCategoryDao.count()==0)cachedCategoryDao.upsertAll(InitialCatalogData.categories.map{CachedCategoryEntity.fromDomain(it)})
     }
-    fun observeApprovedApps():Flow<List<MarketplaceApp>>=flow{
+    fun observeApprovedApps():Flow<List<MarketplaceApp  >> =flow{
         val a=api.publicRequest("/api/v1/apps").optJSONArray("apps")?:JSONArray()
         val list=(0 until a.length()).mapNotNull{a.optJSONObject(it)?.let(::app)}
         if(list.isNotEmpty())repoScope.launch{cachedAppDao.upsertAll(list.map{CachedAppEntity.fromDomain(it)})}
         emit(list)
     }.catch{emit(emptyList())}
-    fun observeCachedApps():Flow<List<MarketplaceApp>>=cachedAppDao.observeAll().onStart{ensureLocalCacheWarm()}.map{it.map{r->r.toDomain()}}
-    fun observeCategories():Flow<List<MarketplaceCategory>>=flow{
+    fun observeCachedApps():Flow<List<MarketplaceApp  >> =cachedAppDao.observeAll().onStart{ensureLocalCacheWarm()}.map{it.map{r->r.toDomain()}}
+    fun observeCategories():Flow<List<MarketplaceCategory  >> =flow{
         val list=api.publicRecords("categories").map{j->MarketplaceCategory(
             id=j.optString("id"),slug=j.optString("slug"),nameUz=j.optString("nameUz"),nameRu=j.optString("nameRu"),
             nameEn=j.optString("nameEn"),nameTg=j.optString("nameTg"),iconName=j.optString("iconName","Apps"),
@@ -63,23 +63,23 @@ class CatalogRepository(
         if(list.isNotEmpty())repoScope.launch{cachedCategoryDao.upsertAll(list.map{CachedCategoryEntity.fromDomain(it)})}
         emit(list.ifEmpty{InitialCatalogData.categories})
     }.catch{emit(InitialCatalogData.categories)}
-    fun observeCachedCategories():Flow<List<MarketplaceCategory>>=cachedCategoryDao.observeAll().onStart{ensureLocalCacheWarm()}.map{it.map{r->r.toDomain()}}
-    fun observeBanners():Flow<List<MarketplaceBanner>>=flow{emit(api.publicRecords("banners").map{j->MarketplaceBanner(
+    fun observeCachedCategories():Flow<List<MarketplaceCategory  >> =cachedCategoryDao.observeAll().onStart{ensureLocalCacheWarm()}.map{it.map{r->r.toDomain()}}
+    fun observeBanners():Flow<List<MarketplaceBanner  >> =flow{emit(api.publicRecords("banners").map{j->MarketplaceBanner(
         id=j.optString("id"),title=j.optString("title"),subtitle=j.optString("subtitle"),badge=j.optString("badge"),
         imageUrl=j.optString("imageUrl"),targetAppId=j.optString("targetAppId"),gradientStartHex=j.optString("gradientStartHex","#1565FF"),
         gradientEndHex=j.optString("gradientEndHex","#7C4DFF"),sortOrder=j.optLong("sortOrder"),active=j.optBoolean("active",true),
         createdAt=ts(j,"createdAt"),updatedAt=ts(j,"updatedAt")
     )}.filter{it.active}.sortedBy{it.sortOrder}.ifEmpty{InitialCatalogData.banners})}.catch{emit(InitialCatalogData.banners)}
-    fun observeCollections():Flow<List<AppCollection>>=flow{emit(api.publicRecords("collections").map{j->AppCollection(
+    fun observeCollections():Flow<List<AppCollection  >> =flow{emit(api.publicRecords("collections").map{j->AppCollection(
         id=j.optString("id"),titleUz=j.optString("titleUz"),titleRu=j.optString("titleRu"),titleEn=j.optString("titleEn"),
         titleTg=j.optString("titleTg"),subtitle=j.optString("subtitle"),appIds=arr(j.optJSONArray("appIds")),
         active=j.optBoolean("active",true),createdAt=ts(j,"createdAt"),updatedAt=ts(j,"updatedAt")
     )}.filter{it.active}.ifEmpty{InitialCatalogData.collections})}.catch{emit(InitialCatalogData.collections)}
-    fun observeAnnouncements():Flow<List<AnnouncementItem>>=flow{emit(api.publicRecords("announcements").map{j->AnnouncementItem(
+    fun observeAnnouncements():Flow<List<AnnouncementItem  >> =flow{emit(api.publicRecords("announcements").map{j->AnnouncementItem(
         id=j.optString("id"),title=j.optString("title"),body=j.optString("body"),targetAudience=j.optString("targetAudience","ALL"),
         severity=j.optString("severity","INFO"),active=j.optBoolean("active",true),createdBy=j.optString("createdBy"),createdAt=ts(j,"createdAt")
     )}.filter{it.active})}.catch{emit(emptyList())}
-    fun observeVerifiedDevelopers():Flow<List<DeveloperProfile>>=flow{
+    fun observeVerifiedDevelopers():Flow<List<DeveloperProfile  >> =flow{
         val a=api.publicRequest("/api/v1/public/developers").optJSONArray("developers")?:JSONArray()
         emit((0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{j->DeveloperProfile(
             id=j.optString("user_id"),userId=j.optString("user_id"),studioName=j.optString("studio_name"),bio=j.optString("bio"),
@@ -89,7 +89,7 @@ class CatalogRepository(
             averageRating=j.optDouble("average_rating"),appCount=j.optLong("app_count"),createdAt=ts(j,"created_at"),updatedAt=ts(j,"updated_at")
         )}})
     }.catch{emit(emptyList())}
-    fun observeTariffPlans():Flow<List<TariffPlan>>=flow{emit(api.publicRecords("tariff_plans").map{j->TariffPlan(
+    fun observeTariffPlans():Flow<List<TariffPlan  >> =flow{emit(api.publicRecords("tariff_plans").map{j->TariffPlan(
         id=j.optString("id"),name=j.optString("name"),description=j.optString("description"),priceLabel=j.optString("priceLabel","Bepul"),
         maxAppsAllowed=j.optLong("maxAppsAllowed",5),maxApkSizeMb=j.optLong("maxApkSizeMb",100),maxDailyUploads=j.optLong("maxDailyUploads",3),
         betaChannelEnabled=j.optBoolean("betaChannelEnabled",true),priorityModeration=j.optBoolean("priorityModeration"),
@@ -102,7 +102,7 @@ class CatalogRepository(
             apkUrl=it.optString("apkUrl"),sha256=it.optString("sha256"),changelog=it.optString("changelog"),fileSizeBytes=it.optLong("fileSizeBytes"),
             mandatory=it.optBoolean("mandatory"),active=it.optBoolean("active",true),updatedAt=ts(it,"updatedAt"))})
     }.catch{emit(null)}
-    fun observeAppReviews(appId:String):Flow<List<AppReview>>=flow{
+    fun observeAppReviews(appId:String):Flow<List<AppReview  >> =flow{
         val a=api.publicRequest("/api/v1/apps/"+URLEncoder.encode(appId,"UTF-8")+"/reviews").optJSONArray("reviews")?:JSONArray()
         emit((0 until a.length()).mapNotNull{a.optJSONObject(it)?.let{j->AppReview(
             id=j.optString("id"),appId=j.optString("appId"),userId=j.optString("userId"),userName=j.optString("userName"),
@@ -110,10 +110,10 @@ class CatalogRepository(
             moderatedHidden=j.optBoolean("moderatedHidden"),createdAt=ts(j,"createdAt"),updatedAt=ts(j,"updatedAt")
         )}})
     }.catch{emit(emptyList())}
-    fun observeAppVersions(appId:String):Flow<List<AppVersionRecord>>=flow{emit(emptyList())}
-    fun observeRecentlyViewedIds():Flow<List<String>>=recentlyViewedDao.observeRecentIds()
+    fun observeAppVersions(appId:String):Flow<List<AppVersionRecord  >> =flow{emit(emptyList())}
+    fun observeRecentlyViewedIds():Flow<List<String  >> =recentlyViewedDao.observeRecentIds()
     suspend fun recordRecentlyViewed(appId:String){if(appId.isNotBlank())recentlyViewedDao.upsert(RecentlyViewedEntity(appId,System.currentTimeMillis()))}
-    fun observeLocalSearchHistory():Flow<List<String>>=searchHistoryDao.observeHistory().map{it.map{r->r.query}}
+    fun observeLocalSearchHistory():Flow<List<String  >> =searchHistoryDao.observeHistory().map{it.map{r->r.query}}
     suspend fun saveSearchQuery(query:String){val q=query.trim().take(120);if(q.isNotBlank())searchHistoryDao.upsert(LocalSearchHistoryEntity(q,System.currentTimeMillis()))}
     suspend fun deleteSearchQuery(query:String)=searchHistoryDao.deleteQuery(query)
     suspend fun clearSearchHistory()=searchHistoryDao.clearAll()
