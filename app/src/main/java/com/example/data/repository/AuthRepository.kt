@@ -131,7 +131,7 @@ class AuthRepository(
         }
 
         if (clientId.isBlank()) {
-            onAuthError("Google Sign-In yoqilmagan: Firebase loyihasida Web OAuth client ID sozlanmagan.")
+            onAuthError("Google orqali kirish hali sozlanmagan. Firebase Console > Authentication > Sign-in method bo‘limida Google’ni yoqing, Android ilovaga SHA-1 fingerprint qo‘shing va yangilangan google-services.json faylini loyihaga joylang.")
             return
         }
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
