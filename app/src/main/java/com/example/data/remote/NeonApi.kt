@@ -38,6 +38,22 @@ class NeonApi(
             }
         }
 
+
+    suspend fun publicRequest(path: String): JSONObject = withContext(Dispatchers.IO) {
+        client.newCall(Request.Builder().url(baseUrl + path).header("Accept","application/json").get().build()).execute().use { response ->
+            val raw=response.body?.string().orEmpty()
+            val json=if(raw.isBlank()) JSONObject() else JSONObject(raw)
+            if(!response.isSuccessful) error(json.optString("error").ifBlank { "Server xatosi: HTTP ${response.code}" })
+            json
+        }
+    }
+
+    suspend fun publicRecords(collection:String):List<JSONObject>{
+        val result=publicRequest("/api/v1/public/records/${enc(collection)}")
+        val array=result.optJSONArray("records") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+
     suspend fun records(collection: String): List<JSONObject> {
         val result = request("GET", "/api/v1/records/${enc(collection)}")
         val array = result.optJSONArray("records") ?: JSONArray()
