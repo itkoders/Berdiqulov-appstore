@@ -146,6 +146,100 @@ app.get('/api/v1/apps/:id/apk', requireDatabase, async (req, res) => {
   }
 });
 
+// Neon is the source of truth for developer profiles and submitted apps.
+app.get('/api/v1/developer/profile', requireAuth, requireDatabase, async (req, res) => {
+  try {
+    const r = await pool.query('SELECT * FROM store_developers WHERE firebase_uid = $1', [req.user.uid]);
+    return res.json({ profile: r.rows[0] || null });
+  } catch (err) { return res.status(500).json({ error: 'Could not load developer profile from Neon' }); }
+});
+
+app.put('/api/v1/developer/profile', requireAuth, requireDatabase, async (req, res) => {
+  const b = req.body || {};
+  const studioName = String(b.studioName || '').trim().slice(0, 80);
+  const bio = String(b.bio || '').trim().slice(0, 600);
+  const supportEmail = String(b.supportEmail || req.user.email || '').trim().slice(0, 160);
+  const website = String(b.website || '').trim().slice(0, 256);
+  if (!studioName || !supportEmail) return res.status(400).json({ error: 'Studio name and support email are required' });
+  try {
+    const r = await pool.query(
+      `INSERT INTO store_developers (firebase_uid,email,studio_name,bio,support_email,website)
+       VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (firebase_uid) DO UPDATE SET email=EXCLUDED.email,studio_name=EXCLUDED.studio_name,
+       bio=EXCLUDED.bio,support_email=EXCLUDED.support_email,website=EXCLUDED.website,updated_at=NOW()
+       RETURNING *`,
+      [req.user.uid, String(req.user.email || ''), studioName, bio, supportEmail, website]
+    );
+    return res.json({ profile: r.rows[0] });
+  } catch (err) { return res.status(500).json({ error: 'Could not save developer profile to Neon' }); }
+});
+
+app.get('/api/v1/developer/apps', requireAuth, requireDatabase, async (req, res) => {
+  try {
+    const r = await pool.query('SELECT * FROM store_apps WHERE developer_uid=$1 ORDER BY updated_at DESC NULLS LAST,created_at DESC NULLS LAST',[req.user.uid]);
+    return res.json({ apps: r.rows });
+  } catch (err) { return res.status(500).json({ error: 'Could not load developer apps from Neon' }); }
+});
+
+app.post('/api/v1/developer/apps', requireAuth, requireDatabase, async (req, res) => {
+  const b = req.body || {};
+  const packageName = String(b.packageName || '').trim().slice(0, 200);
+  const title = String(b.title || '').trim().slice(0, 120);
+  const apkUrl = String(b.apkUrl || '').trim();
+  const versionName = String(b.versionName || '1.0').trim().slice(0, 40);
+  const versionCode = Math.max(1, Number(b.versionCode || 1));
+  const fileSizeBytes = Math.max(0, Number(b.fileSizeBytes || 0));
+  const submitForReview = b.submitForReview === true;
+  const isBetaRelease = b.isBetaRelease === true;
+  if (!packageName || !title || !/^https:\/\//i.test(apkUrl)) return res.status(400).json({ error: 'Package name, title and valid HTTPS APK URL are required' });
+  try {
+    const isRootAdmin = String(req.user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL && req.user.email_verified === true;
+    const devResult = await pool.query('SELECT * FROM store_developers WHERE firebase_uid=$1',[req.user.uid]);
+    const dev = devResult.rows[0];
+    if (!isRootAdmin && (!dev || dev.approval_status !== 'APPROVED' || dev.suspended)) {
+      return res.status(403).json({ error: 'Avval Creator arizasini yuboring va tasdiqlanishini kuting.' });
+    }
+    if (!isRootAdmin) {
+      const count = await pool.query('SELECT COUNT(*)::int AS count FROM store_apps WHERE developer_uid=$1',[req.user.uid]);
+      if (count.rows[0].count >= 5) return res.status(403).json({ error: 'Starter tarif limiti: 5 ta ilova.' });
+      if (fileSizeBytes > 100 * 1024 * 1024) return res.status(413).json({ error: 'Starter tarif limiti: APK 100 MB dan oshmasin.' });
+    }
+    const values = [
+      title, String(b.categoryName || b.categoryId || '').slice(0,80), String(b.description || '').slice(0,10000),
+      String(b.iconUrl || ''), versionName, apkUrl, JSON.stringify(Array.isArray(b.screenshotUrls) ? b.screenshotUrls.slice(0,10) : []),
+      false, false, packageName, req.user.uid, String(b.developerName || 'ITKODERS Developer').slice(0,160),
+      String(b.shortDescription || '').slice(0,240), submitForReview ? 'PENDING' : 'DRAFT',
+      String(b.securityStatus || 'PENDING_REVIEW'), String(b.sha256 || '').slice(0,64), String(b.signingCertSha256 || '').slice(0,64),
+      versionCode, fileSizeBytes, Math.max(21,Math.min(36,Number(b.minSdk || 24))),
+      JSON.stringify(Array.isArray(b.permissions) ? b.permissions.slice(0,40) : []), String(b.changelog || '').slice(0,2000),
+      isBetaRelease, isBetaRelease ? versionName : '', isBetaRelease ? versionCode : 0,
+      isBetaRelease ? apkUrl : '', isBetaRelease ? String(b.sha256 || '').slice(0,64) : ''
+    ];
+    const r = await pool.query(
+      `INSERT INTO store_apps
+       (name,category,description,icon,version,apk_url,screenshots,featured,enabled,package_name,developer_uid,developer_name,
+        short_description,status,security_status,sha256,signing_cert_sha256,version_code,file_size_bytes,min_sdk,permissions,
+        changelog,has_beta,beta_version_name,beta_version_code,beta_apk_url,beta_sha256,created_at,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22,$23,$24,$25,$26,$27,NOW(),NOW())
+       ON CONFLICT (package_name) WHERE package_name IS NOT NULL DO UPDATE SET
+        name=EXCLUDED.name,category=EXCLUDED.category,description=EXCLUDED.description,version=EXCLUDED.version,apk_url=EXCLUDED.apk_url,
+        developer_uid=EXCLUDED.developer_uid,developer_name=EXCLUDED.developer_name,short_description=EXCLUDED.short_description,
+        status=EXCLUDED.status,security_status=EXCLUDED.security_status,sha256=EXCLUDED.sha256,signing_cert_sha256=EXCLUDED.signing_cert_sha256,
+        version_code=EXCLUDED.version_code,file_size_bytes=EXCLUDED.file_size_bytes,min_sdk=EXCLUDED.min_sdk,permissions=EXCLUDED.permissions,
+        changelog=EXCLUDED.changelog,has_beta=EXCLUDED.has_beta,beta_version_name=EXCLUDED.beta_version_name,
+        beta_version_code=EXCLUDED.beta_version_code,beta_apk_url=EXCLUDED.beta_apk_url,beta_sha256=EXCLUDED.beta_sha256,
+        enabled=FALSE,updated_at=NOW()
+       WHERE store_apps.developer_uid=EXCLUDED.developer_uid RETURNING *`, values
+    );
+    if (!r.rowCount) return res.status(409).json({ error: 'This package name belongs to another developer' });
+    await pool.query('UPDATE store_developers SET app_count=(SELECT COUNT(*) FROM store_apps WHERE developer_uid=$1),updated_at=NOW() WHERE firebase_uid=$1',[req.user.uid]);
+    return res.json({ app: r.rows[0] });
+  } catch (err) {
+    console.error('Neon app submission failed:', err);
+    return res.status(500).json({ error: 'Neon app submission failed' });
+  }
+});
+
 // Developer APK upload + ZIP/SHA-256 verification to Firebase Storage.
 app.post('/api/v1/developer/upload-apk', requireAuth, upload.single('apk'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'APK file is required' });
