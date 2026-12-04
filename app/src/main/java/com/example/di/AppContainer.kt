@@ -46,7 +46,6 @@ class AppContainer(context: Context) {
     val userDataRepository: UserDataRepository = UserDataRepository(firestore, firebaseAuth)
     val developerRepository: DeveloperRepository = DeveloperRepository(
         context = appContext,
-        db = firestore,
         auth = firebaseAuth,
         okHttpClient = okHttpClient
     )
