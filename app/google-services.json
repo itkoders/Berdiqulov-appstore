@@ -12,7 +12,20 @@
           "package_name": "com.itkoders.appstore"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "753708662874-r4pk0c9lv0b50odetkgbbrlk6pqo0p0j.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.itkoders.appstore",
+            "certificate_hash": "127fd216481fc5996865ec72a82d8de624fd3eda"
+          }
+        },
+        {
+          "client_id": "753708662874-fkirpa4q2e1frals9q2fri4sb27obsnf.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCWMleamztG0VkS-f_LfRQk3psvI_fqyos"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "753708662874-fkirpa4q2e1frals9q2fri4sb27obsnf.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
