@@ -351,8 +351,8 @@ app.patch('/api/v1/admin/apps/:id',requireAuth,requireSuperAdmin,requireDatabase
   const b=req.body||{};
   try{
     const r=await pool.query(
-      'UPDATE store_apps SET featured=COALESCE($2,featured),enabled=COALESCE($3,enabled),status=COALESCE($4,status),admin_feedback=COALESCE($5,admin_feedback),version=COALESCE($6,version),version_code=COALESCE($7,version_code),apk_url=COALESCE($8,apk_url),changelog=COALESCE($9,changelog),updated_at=NOW() WHERE id::text=$1 OR package_name=$1 RETURNING *',
-      [String(req.params.id),typeof b.featured==='boolean'?b.featured:null,typeof b.enabled==='boolean'?b.enabled:null,b.status||null,b.adminFeedback||null,b.versionName||null,b.versionCode||null,b.apkUrl||null,b.changelog||null]
+      'UPDATE store_apps SET featured=COALESCE($2,featured),enabled=COALESCE($3,enabled),status=COALESCE($4,status),admin_feedback=COALESCE($5,admin_feedback),version=COALESCE($6,version),version_code=COALESCE($7,version_code),apk_url=COALESCE($8,apk_url),changelog=COALESCE($9,changelog),editor_choice=COALESCE($10,editor_choice),app_of_the_day=COALESCE($11,app_of_the_day),updated_at=NOW() WHERE id::text=$1 OR package_name=$1 RETURNING *',
+      [String(req.params.id),typeof b.featured==='boolean'?b.featured:null,typeof b.enabled==='boolean'?b.enabled:null,b.status||null,b.adminFeedback||null,b.versionName||null,b.versionCode||null,b.apkUrl||null,b.changelog||null,typeof b.editorChoice==='boolean'?b.editorChoice:null,typeof b.appOfTheDay==='boolean'?b.appOfTheDay:null]
     );
     if(!r.rowCount)return res.status(404).json({error:'App not found'});
     return res.json({app:r.rows[0]});
