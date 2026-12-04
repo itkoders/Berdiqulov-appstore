@@ -338,6 +338,53 @@ app.delete('/api/v1/records/:collection/:id', requireAuth, requireDatabase, asyn
   } catch(err) { return res.status(500).json({error:'Could not delete Neon record'}); }
 });
 
+
+app.get('/api/v1/admin/apps',requireAuth,requireSuperAdmin,requireDatabase,async(_req,res)=>{
+  try{const r=await pool.query('SELECT * FROM store_apps ORDER BY updated_at DESC LIMIT 1000');return res.json({apps:r.rows});}
+  catch(err){return res.status(500).json({error:'Could not load apps'});}
+});
+app.get('/api/v1/admin/developers',requireAuth,requireSuperAdmin,requireDatabase,async(_req,res)=>{
+  try{const r=await pool.query('SELECT * FROM store_developers ORDER BY updated_at DESC LIMIT 1000');return res.json({developers:r.rows});}
+  catch(err){return res.status(500).json({error:'Could not load developers'});}
+});
+app.patch('/api/v1/admin/apps/:id',requireAuth,requireSuperAdmin,requireDatabase,async(req,res)=>{
+  const b=req.body||{};
+  try{
+    const r=await pool.query(
+      'UPDATE store_apps SET featured=COALESCE($2,featured),enabled=COALESCE($3,enabled),status=COALESCE($4,status),admin_feedback=COALESCE($5,admin_feedback),version=COALESCE($6,version),version_code=COALESCE($7,version_code),apk_url=COALESCE($8,apk_url),changelog=COALESCE($9,changelog),updated_at=NOW() WHERE id::text=$1 OR package_name=$1 RETURNING *',
+      [String(req.params.id),typeof b.featured==='boolean'?b.featured:null,typeof b.enabled==='boolean'?b.enabled:null,b.status||null,b.adminFeedback||null,b.versionName||null,b.versionCode||null,b.apkUrl||null,b.changelog||null]
+    );
+    if(!r.rowCount)return res.status(404).json({error:'App not found'});
+    return res.json({app:r.rows[0]});
+  }catch(err){return res.status(500).json({error:'Could not update app'});}
+});
+app.delete('/api/v1/admin/apps/:id',requireAuth,requireSuperAdmin,requireDatabase,async(req,res)=>{
+  try{const r=await pool.query('DELETE FROM store_apps WHERE id::text=$1 OR package_name=$1',[String(req.params.id)]);return res.json({deleted:r.rowCount>0});}
+  catch(err){return res.status(500).json({error:'Could not delete app'});}
+});
+app.patch('/api/v1/admin/developers/:uid',requireAuth,requireSuperAdmin,requireDatabase,async(req,res)=>{
+  const b=req.body||{};
+  try{
+    const r=await pool.query(
+      'UPDATE store_developers SET verified=COALESCE($2,verified),suspended=COALESCE($3,suspended),approval_status=COALESCE($4,approval_status),assigned_plan_id=COALESCE($5,assigned_plan_id),admin_note=COALESCE($6,admin_note),updated_at=NOW() WHERE firebase_uid=$1 RETURNING *',
+      [String(req.params.uid),typeof b.verified==='boolean'?b.verified:null,typeof b.suspended==='boolean'?b.suspended:null,b.approvalStatus||null,b.assignedPlanId||null,b.adminNote||null]
+    );
+    if(!r.rowCount)return res.status(404).json({error:'Developer not found'});
+    return res.json({developer:r.rows[0]});
+  }catch(err){return res.status(500).json({error:'Could not update developer'});}
+});
+app.patch('/api/v1/admin/users/:uid',requireAuth,requireSuperAdmin,requireDatabase,async(req,res)=>{
+  try{
+    const r=await pool.query("UPDATE store_records SET data=jsonb_set(data,'{banned}',to_jsonb($2::boolean),true),updated_at=NOW() WHERE collection_name='users' AND record_id=$1 AND user_id=$1 RETURNING data",[String(req.params.uid),!!req.body?.banned]);
+    if(!r.rowCount)return res.status(404).json({error:'User profile not found'});
+    return res.json({ok:true});
+  }catch(err){return res.status(500).json({error:'Could not update user'});}
+});
+app.post('/api/v1/apps/:id/download',requireAuth,requireDatabase,async(req,res)=>{
+  try{const r=await pool.query('UPDATE store_apps SET downloads=COALESCE(downloads,0)+1,updated_at=NOW() WHERE id::text=$1 OR package_name=$1',[String(req.params.id)]);return res.json({ok:true,updated:r.rowCount>0});}
+  catch(err){return res.status(500).json({error:'Could not update download count'});}
+});
+
 app.get('/api/v1/admin/users',requireAuth,requireSuperAdmin,requireDatabase,async(_req,res)=>{
   try {
     const r=await pool.query("SELECT record_id AS id,data,created_at,updated_at FROM store_records WHERE collection_name='users' ORDER BY updated_at DESC LIMIT 1000");
