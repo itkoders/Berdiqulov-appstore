@@ -307,72 +307,53 @@ app.get('/api/v1/admin/records/:collection',requireAuth,requireSuperAdmin,requir
 });
 
 // Developer APK upload + ZIP/SHA-256 verification to Firebase Storage.
-app.post('/api/v1/developer/upload-apk', requireAuth, upload.single('apk'), async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'APK file is required' });
+app.post('/api/v1/developer/upload-apk', requireAuth, requireDatabase, upload.single('apk'), async (req,res) => {
+  if(!req.file) return res.status(400).json({error:'APK file is required'});
   try {
-    const buffer = fs.readFileSync(req.file.path);
-    if (buffer.length < 4 || buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
-      return res.status(400).json({ error: 'Invalid APK container signature' });
-    }
-    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-    const bucket = admin.storage().bucket();
-    const safeName = req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const objectPath = `apks/${req.user.uid}/${Date.now()}_${safeName}`;
-    await bucket.file(objectPath).save(buffer, {
-      contentType: 'application/vnd.android.package-archive',
-      metadata: { metadata: { uploadedBy: req.user.uid, sha256 } }
-    });
-    const [signedUrl] = await bucket.file(objectPath).getSignedUrl({
-      action: 'read',
-      expires: Date.now() + 365 * 24 * 60 * 60 * 1000
-    });
-    return res.json({ apkUrl: signedUrl, sha256, fileSizeBytes: buffer.length, objectPath });
-  } catch (err) {
-    return res.status(503).json({ error: 'Firebase Storage service account or bucket is not configured' });
-  } finally {
-    fs.unlink(req.file.path, () => {});
-  }
+    const buffer=fs.readFileSync(req.file.path);
+    if(buffer.length<4||buffer[0]!==0x50||buffer[1]!==0x4b) return res.status(400).json({error:'Invalid APK container signature'});
+    const sha256=crypto.createHash('sha256').update(buffer).digest('hex');
+    const id=crypto.randomUUID();
+    const filename=String(req.file.originalname||'application.apk').replace(/[^a-zA-Z0-9._-]/g,'_').slice(0,180);
+    await pool.query(
+      'INSERT INTO store_uploads(id,firebase_uid,filename,content_type,data,sha256,file_size_bytes) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [id,req.user.uid,filename,'application/vnd.android.package-archive',buffer,sha256,buffer.length]
+    );
+    const base=(process.env.PUBLIC_BASE_URL||'https://itkoders-app-store-api.onrender.com').replace(/\\/$/,'');
+    return res.json({apkUrl:base+'/api/v1/uploads/'+id+'/apk',sha256,fileSizeBytes:buffer.length,uploadId:id});
+  } catch(err) {
+    console.error('Neon APK upload failed:',err);
+    return res.status(503).json({error:'APK faylini Neon bazasiga saqlab bo‘lmadi'});
+  } finally { fs.unlink(req.file.path,()=>{}); }
 });
 
-app.post('/api/v1/admin/moderate-app', requireAuth, requireSuperAdmin, async (req, res) => {
-  const { appId, status, feedback } = req.body || {};
-  if (!appId || !['APPROVED', 'REJECTED', 'SUSPENDED'].includes(status)) {
-    return res.status(400).json({ error: 'Invalid appId or status' });
-  }
+app.get('/api/v1/uploads/:id/apk',requireDatabase,async(req,res)=>{
   try {
-    const appRef = db.collection('apps').doc(appId);
-    const snap = await appRef.get();
-    if (!snap.exists) return res.status(404).json({ error: 'Application not found' });
-    const data = snap.data();
-    await appRef.update({
-      status,
-      adminFeedback: String(feedback || '').slice(0, 500),
-      securityStatus: status === 'APPROVED' ? 'VERIFIED' : 'PENDING_REVIEW',
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
-    });
-    if (status === 'APPROVED') {
-      await admin.messaging().send({
-        topic: 'new_apps',
-        notification: {
-          title: `Yangi ilova: ${data.title}`,
-          body: data.shortDescription || 'ITKODERS APP STORE katalogiga qo\'shildi'
-        },
-        data: { target_app_id: appId }
-      }).catch(() => {});
-    }
-    await db.collection('admin_actions').add({
-      adminId: req.user.uid,
-      adminEmail: req.user.email || SUPER_ADMIN_EMAIL,
-      action: `SERVER_MODERATE_${status}`,
-      targetType: 'APP',
-      targetId: appId,
-      details: String(feedback || ''),
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
-    });
-    return res.json({ ok: true, appId, status });
-  } catch (err) {
-    return res.status(503).json({ error: 'Firebase Admin is not configured or Firestore is unavailable' });
-  }
+    const r=await pool.query('SELECT filename,content_type,data FROM store_uploads WHERE id=$1',[req.params.id]);
+    if(!r.rowCount) return res.status(404).json({error:'APK not found'});
+    const file=r.rows[0];
+    res.setHeader('Content-Type',file.content_type);
+    res.setHeader('Content-Disposition','attachment; filename="'+String(file.filename).replace(/["\\\\]/g,'_')+'"');
+    res.setHeader('Content-Length',file.data.length);
+    return res.send(file.data);
+  } catch(err){return res.status(500).json({error:'APK download failed'});}
+});
+
+app.post('/api/v1/admin/moderate-app', requireAuth, requireSuperAdmin, requireDatabase, async(req,res)=>{
+  const {appId,status,feedback}=req.body||{};
+  if(!appId||!['APPROVED','REJECTED','SUSPENDED'].includes(status)) return res.status(400).json({error:'Invalid appId or status'});
+  try {
+    const r=await pool.query(
+      'UPDATE store_apps SET status=$2,enabled=$3,admin_feedback=$4,security_status=$5,updated_at=NOW() WHERE id::text=$1 OR package_name=$1 RETURNING id,name,package_name',
+      [String(appId),status,status==='APPROVED',String(feedback||'').slice(0,500),status==='APPROVED'?'VERIFIED':'PENDING_REVIEW']
+    );
+    if(!r.rowCount) return res.status(404).json({error:'Application not found'});
+    await pool.query(
+      "INSERT INTO store_records(collection_name,record_id,user_id,data) VALUES('admin_actions',$1,'',$2::jsonb)",
+      [crypto.randomUUID(),JSON.stringify({adminId:req.user.uid,adminEmail:req.user.email||SUPER_ADMIN_EMAIL,action:'SERVER_MODERATE_'+status,targetType:'APP',targetId:String(appId),details:String(feedback||''),createdAt:new Date().toISOString()})]
+    );
+    return res.json({ok:true,appId,status});
+  } catch(err){console.error('Neon moderation failed:',err);return res.status(500).json({error:'Neon moderation failed'});}
 });
 
 const port = Number(process.env.PORT || 8080);
