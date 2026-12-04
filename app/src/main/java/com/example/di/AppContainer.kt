@@ -13,15 +13,13 @@ import com.example.data.repository.UserDataRepository
 import com.example.downloads.ApkDownloadEngine
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
+import com.example.data.remote.NeonApi
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    val databaseId: String = appContext.getString(R.string.firestore_database_id)
-    val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(databaseId)
     val firebaseAuth = Firebase.auth
 
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
@@ -31,25 +29,27 @@ class AppContainer(context: Context) {
         .followRedirects(true)
         .build()
 
+    val neonApi: NeonApi = NeonApi(firebaseAuth, okHttpClient)
+
     val localDb: ItkodersDatabase = ItkodersDatabase.getInstance(appContext)
     val preferencesManager: PreferencesManager = PreferencesManager(appContext)
 
-    val authRepository: AuthRepository = AuthRepository(firestore, firebaseAuth)
+    val authRepository: AuthRepository = AuthRepository(neonApi, firebaseAuth)
     val catalogRepository: CatalogRepository = CatalogRepository(
-        db = firestore,
+        api = neonApi,
         auth = firebaseAuth,
         cachedAppDao = localDb.cachedAppDao(),
         cachedCategoryDao = localDb.cachedCategoryDao(),
         recentlyViewedDao = localDb.recentlyViewedDao(),
         searchHistoryDao = localDb.localSearchHistoryDao()
     )
-    val userDataRepository: UserDataRepository = UserDataRepository(firestore, firebaseAuth)
+    val userDataRepository: UserDataRepository = UserDataRepository(neonApi, firebaseAuth)
     val developerRepository: DeveloperRepository = DeveloperRepository(
         context = appContext,
         auth = firebaseAuth,
         okHttpClient = okHttpClient
     )
-    val adminRepository: AdminRepository = AdminRepository(firestore, firebaseAuth)
+    val adminRepository: AdminRepository = AdminRepository(neonApi, firebaseAuth)
     val aiAssistantRepository: AiAssistantRepository = AiAssistantRepository()
     val downloadEngine: ApkDownloadEngine = ApkDownloadEngine(
         context = appContext,
