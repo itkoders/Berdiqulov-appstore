@@ -96,7 +96,7 @@ app.get('/api/v1/apps', requireDatabase, async (req, res) => {
       where += ' AND (name ILIKE $' + values.length + ' OR COALESCE(description, \'\') ILIKE $' + values.length + ')';
     }
     const result = await pool.query(
-      'SELECT id, name, category, description, icon, version, apk_url, screenshots, featured, enabled, downloads, created_at FROM store_apps ' + where + ' ORDER BY COALESCE(featured, FALSE) DESC, created_at DESC NULLS LAST LIMIT 200',
+      'SELECT * FROM store_apps ' + where + ' ORDER BY COALESCE(featured, FALSE) DESC, created_at DESC NULLS LAST LIMIT 200',
       values
     );
     return res.json({ apps: result.rows });
@@ -108,7 +108,7 @@ app.get('/api/v1/apps', requireDatabase, async (req, res) => {
 app.get('/api/v1/apps/:id', requireDatabase, async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT id, name, category, description, icon, version, apk_url, screenshots, featured, enabled, downloads, created_at FROM store_apps WHERE id = $1 AND COALESCE(enabled, TRUE) = TRUE',
+      'SELECT * FROM store_apps WHERE id = $1 AND COALESCE(enabled, TRUE) = TRUE',
       [Number(req.params.id)]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'App not found' });
@@ -289,7 +289,7 @@ app.post('/api/v1/apps/:id/reviews',requireAuth,requireDatabase,async(req,res)=>
     const data={...old,appId:String(req.params.id),userId:req.user.uid,userName:String(req.user.name||req.user.email||'ITKODERS User').slice(0,80),rating,comment,reportedCount:old.reportedCount||0,moderatedHidden:false};
     await pool.query("INSERT INTO store_records(collection_name,record_id,user_id,data) VALUES('reviews',$1,'',$2::jsonb) ON CONFLICT(collection_name,record_id) DO UPDATE SET data=EXCLUDED.data,updated_at=NOW()",[id,JSON.stringify(data)]);
     const avg=await pool.query("SELECT AVG((data->>'rating')::numeric) AS avg,COUNT(*) AS count FROM store_records WHERE collection_name='reviews' AND data->>'appId'=$1 AND COALESCE((data->>'moderatedHidden')::boolean,FALSE)=FALSE",[String(req.params.id)]);
-    await pool.query('UPDATE store_apps SET average_rating=$2,updated_at=NOW() WHERE id::text=$1 OR package_name=$1',[String(req.params.id),Number(avg.rows[0].avg||0)]);
+    await pool.query('UPDATE store_apps SET average_rating=$2,rating_count=(SELECT COUNT(*) FROM store_records WHERE collection_name='reviews' AND data->>'appId'=$1 AND COALESCE((data->>'moderatedHidden')::boolean,FALSE)=FALSE),updated_at=NOW() WHERE id::text=$1 OR package_name=$1',[String(req.params.id),Number(avg.rows[0].avg||0)]);
     return res.json({review:{id,...data}});
   } catch(err){return res.status(500).json({error:'Could not save review'});}
 });
