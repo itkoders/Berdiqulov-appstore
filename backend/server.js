@@ -235,8 +235,8 @@ app.post('/api/v1/developer/apps', requireAuth, requireDatabase, async (req, res
 
 // Generic Neon-backed records for user data, catalog configuration and admin operations.
 const USER_COLLECTIONS = new Set(['users','favorites','favorite_folders','notifications','downloads']);
-const ADMIN_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','reports','admin_actions']);
-const PUBLIC_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans']);
+const ADMIN_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','reports','admin_actions','store_releases']);
+const PUBLIC_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','store_releases']);
 const cleanRecordId = value => String(value || '').trim().slice(0,180);
 
 
