@@ -239,6 +239,54 @@ const ADMIN_COLLECTIONS = new Set(['categories','banners','collections','announc
 const PUBLIC_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans']);
 const cleanRecordId = value => String(value || '').trim().slice(0,180);
 
+
+app.get('/api/v1/public/records/:collection',requireDatabase,async(req,res)=>{
+  const collection=String(req.params.collection||'');
+  if(!PUBLIC_COLLECTIONS.has(collection)) return res.status(404).json({error:'Collection not found'});
+  try {
+    const r=await pool.query('SELECT record_id AS id,data,created_at,updated_at FROM store_records WHERE collection_name=$1 ORDER BY updated_at DESC LIMIT 500',[collection]);
+    return res.json({records:r.rows.map(x=>({id:x.id,...x.data,createdAt:x.created_at,updatedAt:x.updated_at}))});
+  } catch(err){return res.status(500).json({error:'Could not load catalog records'});}
+});
+
+app.get('/api/v1/public/developers',requireDatabase,async(_req,res)=>{
+  try {
+    const r=await pool.query("SELECT firebase_uid AS user_id,studio_name,bio,website,support_email,logo_url,approval_status,assigned_plan_id,verified,suspended,total_downloads,average_rating,app_count,created_at,updated_at FROM store_developers WHERE verified=TRUE AND suspended=FALSE ORDER BY total_downloads DESC LIMIT 100");
+    return res.json({developers:r.rows});
+  } catch(err){return res.status(500).json({error:'Could not load developers'});}
+});
+
+app.get('/api/v1/apps/:id/reviews',requireDatabase,async(req,res)=>{
+  try {
+    const r=await pool.query("SELECT record_id AS id,data,created_at,updated_at FROM store_records WHERE collection_name='reviews' AND data->>'appId'=$1 AND COALESCE((data->>'moderatedHidden')::boolean,FALSE)=FALSE ORDER BY created_at DESC LIMIT 200",[String(req.params.id)]);
+    return res.json({reviews:r.rows.map(x=>({id:x.id,...x.data,createdAt:x.created_at,updatedAt:x.updated_at}))});
+  } catch(err){return res.status(500).json({error:'Could not load reviews'});}
+});
+
+app.post('/api/v1/apps/:id/reviews',requireAuth,requireDatabase,async(req,res)=>{
+  const rating=Math.max(1,Math.min(5,Number(req.body?.rating||5)));
+  const comment=String(req.body?.comment||'').trim().slice(0,1000);
+  const id=String(req.params.id)+'_'+req.user.uid;
+  try {
+    const exists=await pool.query("SELECT data FROM store_records WHERE collection_name='reviews' AND record_id=$1",[id]);
+    const old=exists.rows[0]?.data||{};
+    const data={...old,appId:String(req.params.id),userId:req.user.uid,userName:String(req.user.name||req.user.email||'ITKODERS User').slice(0,80),rating,comment,reportedCount:old.reportedCount||0,moderatedHidden:false};
+    await pool.query("INSERT INTO store_records(collection_name,record_id,user_id,data) VALUES('reviews',$1,'',$2::jsonb) ON CONFLICT(collection_name,record_id) DO UPDATE SET data=EXCLUDED.data,updated_at=NOW()",[id,JSON.stringify(data)]);
+    const avg=await pool.query("SELECT AVG((data->>'rating')::numeric) AS avg,COUNT(*) AS count FROM store_records WHERE collection_name='reviews' AND data->>'appId'=$1 AND COALESCE((data->>'moderatedHidden')::boolean,FALSE)=FALSE",[String(req.params.id)]);
+    await pool.query('UPDATE store_apps SET average_rating=$2,updated_at=NOW() WHERE id::text=$1 OR package_name=$1',[String(req.params.id),Number(avg.rows[0].avg||0)]);
+    return res.json({review:{id,...data}});
+  } catch(err){return res.status(500).json({error:'Could not save review'});}
+});
+
+app.post('/api/v1/reports',requireAuth,requireDatabase,async(req,res)=>{
+  const id=crypto.randomUUID();
+  const data={reporterId:req.user.uid,targetType:String(req.body?.targetType||'APP').slice(0,40),targetId:String(req.body?.targetId||'').slice(0,180),appId:String(req.body?.appId||'').slice(0,180),reason:String(req.body?.reason||'').slice(0,120),details:String(req.body?.details||'').slice(0,1000),status:'OPEN',resolutionNote:''};
+  try {
+    await pool.query("INSERT INTO store_records(collection_name,record_id,user_id,data) VALUES('reports',$1,'',$2::jsonb)",[id,JSON.stringify(data)]);
+    return res.json({ok:true,id});
+  } catch(err){return res.status(500).json({error:'Could not save report'});}
+});
+
 app.get('/api/v1/records/:collection', requireAuth, requireDatabase, async (req,res) => {
   const collection = String(req.params.collection || '');
   const isAdmin = req.user.email_verified && String(req.user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL;
