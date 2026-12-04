@@ -188,6 +188,8 @@ class AdminRepository(private val api:NeonApi,private val auth:FirebaseAuth){
         count
     }
     private fun enc(s:String)=java.net.URLEncoder.encode(s,"UTF-8")
-    private suspend fun <T> runAdmin(block:suspend()->T):Result<T> =try{admin();Result.success(block())}
+    private suspend fun runAdmin(block:suspend()->Unit):Result<Unit> =try{admin();block();Result.success(Unit)}
+        catch(e:CancellationException){throw e}catch(e:Exception){Result.failure(e)}
+    private suspend fun <T> runAdminValue(block:suspend()->T):Result<T> =try{admin();Result.success(block())}
         catch(e:CancellationException){throw e}catch(e:Exception){Result.failure(e)}
 }
