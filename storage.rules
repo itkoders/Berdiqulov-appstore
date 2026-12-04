@@ -1,0 +1,55 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'itkoders@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Publicly readable approved app icons, screenshots, and verified APKs
+    match /apks/{developerId}/{appId}/{fileName} {
+      allow read: if true;
+      allow write: if (isSignedIn() && request.auth.uid == developerId || isSuperAdmin()) &&
+        request.resource != null &&
+        request.resource.size <= 150 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'application/vnd.android.package-archive' ||
+          request.resource.contentType == 'application/octet-stream'
+        ) &&
+        fileName.matches('.*\\.apk$');
+    }
+
+    match /icons/{developerId}/{appId}/{fileName} {
+      allow read: if true;
+      allow write: if (isSignedIn() && request.auth.uid == developerId || isSuperAdmin()) &&
+        request.resource != null &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+
+    match /screenshots/{developerId}/{appId}/{fileName} {
+      allow read: if true;
+      allow write: if (isSignedIn() && request.auth.uid == developerId || isSuperAdmin()) &&
+        request.resource != null &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+
+    match /banners/{bannerId}/{fileName} {
+      allow read: if true;
+      allow write: if isSuperAdmin() &&
+        request.resource != null &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

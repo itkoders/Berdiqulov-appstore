@@ -1,0 +1,611 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything unless explicitly permitted
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (
+          'email' in request.auth.token &&
+          'email_verified' in request.auth.token &&
+          request.auth.token.email == 'itkoders@gmail.com' &&
+          request.auth.token.email_verified == true
+        )
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUser(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 512)) &&
+        data.role in ['USER', 'DEVELOPER', 'SUPER_ADMIN'] &&
+        data.language in ['uz', 'ru', 'en', 'tg'] &&
+        data.themeMode in ['DARK', 'LIGHT', 'SYSTEM'] &&
+        data.banned is bool &&
+        data.notificationsEnabled is bool;
+    }
+
+    function isValidDeveloper(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.studioName is string && data.studioName.size() >= 2 && data.studioName.size() <= 80 &&
+        data.bio is string && data.bio.size() <= 600 &&
+        (!('website' in data) || (data.website is string && data.website.size() <= 256)) &&
+        data.supportEmail is string && data.supportEmail.size() >= 3 && data.supportEmail.size() <= 160 &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 512)) &&
+        (!('approvalStatus' in data) || data.approvalStatus in ['PENDING', 'APPROVED', 'REJECTED']) &&
+        (!('assignedPlanId' in data) || (data.assignedPlanId is string && data.assignedPlanId.size() <= 64)) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+        data.verified is bool &&
+        data.suspended is bool &&
+        data.totalDownloads is int && data.totalDownloads >= 0 &&
+        (data.averageRating is float || data.averageRating is int) && data.averageRating >= 0 && data.averageRating <= 5 &&
+        data.appCount is int && data.appCount >= 0;
+    }
+
+    function isApprovedCreatorUid(uid) {
+      return exists(/databases/$(database)/documents/developers/$(uid)) &&
+        get(/databases/$(database)/documents/developers/$(uid)).data.approvalStatus == 'APPROVED' &&
+        get(/databases/$(database)/documents/developers/$(uid)).data.suspended == false;
+    }
+
+    function isValidTariffPlan(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 64 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.priceLabel is string && data.priceLabel.size() >= 1 && data.priceLabel.size() <= 40 &&
+        data.maxAppsAllowed is int && data.maxAppsAllowed >= 1 && data.maxAppsAllowed <= 10000 &&
+        data.maxApkSizeMb is int && data.maxApkSizeMb >= 1 && data.maxApkSizeMb <= 2048 &&
+        data.maxDailyUploads is int && data.maxDailyUploads >= 1 && data.maxDailyUploads <= 1000 &&
+        data.betaChannelEnabled is bool &&
+        data.priorityModeration is bool &&
+        data.analyticsAccess is bool &&
+        data.active is bool;
+    }
+
+    function isValidApp(data) {
+      return data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 150 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 60 &&
+        data.shortDescription is string && data.shortDescription.size() >= 4 && data.shortDescription.size() <= 160 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 4000 &&
+        data.developerId is string && data.developerId.size() >= 1 && data.developerId.size() <= 128 &&
+        data.developerName is string && data.developerName.size() >= 2 && data.developerName.size() <= 80 &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 64 &&
+        data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 64 &&
+        (!('iconUrl' in data) || (data.iconUrl is string && data.iconUrl.size() <= 512)) &&
+        data.apkUrl is string && data.apkUrl.size() >= 8 && data.apkUrl.size() <= 1024 &&
+        data.sha256 is string && data.sha256.size() <= 128 &&
+        (!('signingCertSha256' in data) || (data.signingCertSha256 is string && data.signingCertSha256.size() <= 128)) &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40 &&
+        data.versionCode is int && data.versionCode >= 1 &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 524288000 &&
+        data.minAndroidVersion is string && data.minAndroidVersion.size() >= 1 && data.minAndroidVersion.size() <= 24 &&
+        data.minSdk is int && data.minSdk >= 21 && data.minSdk <= 36 &&
+        (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 40 && (data.permissions.size() == 0 || data.permissions[0] is string))) &&
+        (!('screenshotUrls' in data) || (data.screenshotUrls is list && data.screenshotUrls.size() <= 10 && (data.screenshotUrls.size() == 0 || data.screenshotUrls[0] is string))) &&
+        (!('changelog' in data) || (data.changelog is string && data.changelog.size() <= 2000)) &&
+        data.status in ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'] &&
+        data.securityStatus in ['VERIFIED', 'CHECKSUM_ONLY', 'PENDING_REVIEW', 'FLAGGED'] &&
+        (!('adminFeedback' in data) || (data.adminFeedback is string && data.adminFeedback.size() <= 500)) &&
+        data.downloadCount is int && data.downloadCount >= 0 &&
+        (data.ratingAvg is float || data.ratingAvg is int) && data.ratingAvg >= 0 && data.ratingAvg <= 5 &&
+        data.ratingCount is int && data.ratingCount >= 0 &&
+        data.featured is bool &&
+        data.editorChoice is bool &&
+        data.appOfTheDay is bool &&
+        data.hasBeta is bool;
+    }
+
+    function isValidAppVersion(data) {
+      return data.appId is string && data.appId.size() >= 1 && data.appId.size() <= 128 &&
+        data.developerId is string && data.developerId.size() >= 1 && data.developerId.size() <= 128 &&
+        data.appStatus in ['DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED'] &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40 &&
+        data.versionCode is int && data.versionCode >= 1 &&
+        data.apkUrl is string && data.apkUrl.size() >= 8 && data.apkUrl.size() <= 1024 &&
+        data.sha256 is string && data.sha256.size() <= 128 &&
+        (!('signingCertSha256' in data) || (data.signingCertSha256 is string && data.signingCertSha256.size() <= 128)) &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 0 &&
+        data.changelog is string && data.changelog.size() <= 2000 &&
+        data.betaChannel is bool;
+    }
+
+    function isValidReview(data) {
+      return data.appId is string && data.appId.size() >= 1 && data.appId.size() <= 128 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() <= 1000 &&
+        data.reportedCount is int && data.reportedCount >= 0 &&
+        data.moderatedHidden is bool;
+    }
+
+    function isValidFavorite(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.appId is string && data.appId.size() >= 1 && data.appId.size() <= 128 &&
+        (!('folderId' in data) || (data.folderId is string && data.folderId.size() <= 128));
+    }
+
+    function isValidFavoriteFolder(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16;
+    }
+
+    function isValidDownloadRecord(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.appId is string && data.appId.size() >= 1 && data.appId.size() <= 128 &&
+        data.appTitle is string && data.appTitle.size() >= 1 && data.appTitle.size() <= 80 &&
+        data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 150 &&
+        data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40 &&
+        data.versionCode is int && data.versionCode >= 1 &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 0 &&
+        (!('sha256' in data) || (data.sha256 is string && data.sha256.size() <= 128)) &&
+        data.verified is bool &&
+        data.status is string && data.status.size() >= 1 && data.status.size() <= 32;
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.type in ['UPDATE', 'NEW_APP', 'DOWNLOAD', 'APPROVAL', 'REJECTION', 'ANNOUNCEMENT', 'SECURITY'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 600 &&
+        (!('targetAppId' in data) || (data.targetAppId is string && data.targetAppId.size() <= 128)) &&
+        data.read is bool;
+    }
+
+    function isValidUserPreference(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.language in ['uz', 'ru', 'en', 'tg'] &&
+        data.themeMode in ['DARK', 'LIGHT', 'SYSTEM'] &&
+        data.personalizedRecs is bool &&
+        data.wifiOnlyDownloads is bool &&
+        data.notifyUpdates is bool &&
+        data.notifyNewApps is bool &&
+        data.notifySecurity is bool;
+    }
+
+    function isValidSearchHistory(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.query is string && data.query.size() >= 1 && data.query.size() <= 120;
+    }
+
+    function isValidCategory(data) {
+      return data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64 &&
+        data.nameUz is string && data.nameUz.size() >= 1 && data.nameUz.size() <= 64 &&
+        data.nameRu is string && data.nameRu.size() >= 1 && data.nameRu.size() <= 64 &&
+        data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 64 &&
+        data.nameTg is string && data.nameTg.size() >= 1 && data.nameTg.size() <= 64 &&
+        data.iconName is string && data.iconName.size() >= 1 && data.iconName.size() <= 64 &&
+        data.sortOrder is int && data.sortOrder >= 0 &&
+        data.active is bool;
+    }
+
+    function isValidReport(data) {
+      return data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+        data.targetType in ['APP', 'REVIEW'] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        (!('appId' in data) || (data.appId is string && data.appId.size() <= 128)) &&
+        data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 120 &&
+        data.details is string && data.details.size() <= 1000 &&
+        data.status in ['OPEN', 'REVIEWED', 'RESOLVED', 'DISMISSED'] &&
+        (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 500));
+    }
+
+    function isValidAdminAction(data) {
+      return data.adminId is string && data.adminId.size() >= 1 && data.adminId.size() <= 128 &&
+        data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 160 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.details is string && data.details.size() <= 600;
+    }
+
+    // --- Collection Match Blocks ---
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().role == 'USER' &&
+        incoming().banned == false &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUser(incoming());
+
+      allow update: if isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isSuperAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().banned == existing().banned &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'email', 'photoUrl', 'language', 'themeMode', 'notificationsEnabled', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+
+      match /favorites/{appId} {
+        allow get: if isValidId(appId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(appId) && isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidFavorite(incoming());
+        allow update: if isValidId(appId) && isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidFavorite(incoming());
+        allow delete: if isValidId(appId) && isOwner(userId);
+      }
+
+      match /favorite_folders/{folderId} {
+        allow get: if isValidId(folderId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(folderId) && isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidFavoriteFolder(incoming());
+        allow update: if isValidId(folderId) && isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidFavoriteFolder(incoming());
+        allow delete: if isValidId(folderId) && isOwner(userId);
+      }
+
+      match /downloads/{downloadId} {
+        allow get: if isValidId(downloadId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(downloadId) && isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidDownloadRecord(incoming());
+        allow update: if isValidId(downloadId) && isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidDownloadRecord(incoming());
+        allow delete: if isValidId(downloadId) && isOwner(userId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(notificationId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isOwner(userId) || isSuperAdmin();
+        allow create: if isValidId(notificationId) && (isOwner(userId) || isSuperAdmin()) &&
+          incoming().userId == userId &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidNotification(incoming());
+        allow update: if isValidId(notificationId) && (isOwner(userId) || isSuperAdmin()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidNotification(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isValidId(notificationId) && (isOwner(userId) || isSuperAdmin());
+      }
+
+      match /preferences/{prefId} {
+        allow get: if isValidId(prefId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(prefId) && isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidUserPreference(incoming());
+        allow delete: if isValidId(prefId) && isOwner(userId);
+      }
+
+      match /search_history/{entryId} {
+        allow get: if isValidId(entryId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(entryId) && isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidSearchHistory(incoming());
+        allow delete: if isValidId(entryId) && isOwner(userId);
+      }
+    }
+
+    match /developers/{developerId} {
+      allow get: if isValidId(developerId) && (
+        existing().verified == true || isSuperAdmin() || isOwner(developerId)
+      );
+      allow list: if existing().verified == true || isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isValidId(developerId) &&
+        isOwner(developerId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().approvalStatus == 'PENDING' &&
+        incoming().assignedPlanId == 'plan_starter' &&
+        incoming().verified == false &&
+        incoming().suspended == false &&
+        incoming().totalDownloads == 0 &&
+        incoming().appCount == 0 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidDeveloper(incoming());
+
+      allow update: if isValidId(developerId) &&
+        isValidDeveloper(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isSuperAdmin() ||
+          (
+            isOwner(developerId) &&
+            incoming().approvalStatus == existing().approvalStatus &&
+            incoming().assignedPlanId == existing().assignedPlanId &&
+            incoming().verified == existing().verified &&
+            incoming().suspended == existing().suspended &&
+            incoming().totalDownloads == existing().totalDownloads &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'studioName', 'bio', 'website', 'supportEmail', 'logoUrl', 'appCount', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(developerId) && (isSuperAdmin() || isOwner(developerId));
+    }
+
+    match /apps/{appId} {
+      allow get: if isValidId(appId) && (
+        existing().status == 'APPROVED' ||
+        isSuperAdmin() ||
+        (isSignedIn() && existing().developerId == request.auth.uid)
+      );
+      allow list: if existing().status == 'APPROVED' ||
+        isSuperAdmin() ||
+        (isSignedIn() && existing().developerId == request.auth.uid);
+
+      allow create: if isValidId(appId) &&
+        isSignedIn() &&
+        incoming().developerId == request.auth.uid &&
+        (incoming().status in ['DRAFT', 'PENDING'] || isSuperAdmin()) &&
+        (isSuperAdmin() || (incoming().featured == false && incoming().editorChoice == false && incoming().appOfTheDay == false)) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidApp(incoming()) &&
+        (isSuperAdmin() || isApprovedCreatorUid(request.auth.uid));
+
+      allow update: if isValidId(appId) &&
+        isSignedIn() &&
+        isValidApp(incoming()) &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) && (
+          isSuperAdmin() ||
+          (
+            // Approved creator editing or submitting/resubmitting their own app (never self-approving)
+            isApprovedCreatorUid(request.auth.uid) &&
+            existing().developerId == request.auth.uid &&
+            existing().status != 'SUSPENDED' &&
+            incoming().status in ['DRAFT', 'PENDING'] &&
+            incoming().featured == existing().featured &&
+            incoming().editorChoice == existing().editorChoice &&
+            incoming().appOfTheDay == existing().appOfTheDay &&
+            incoming().downloadCount == existing().downloadCount &&
+            incoming().ratingAvg == existing().ratingAvg &&
+            incoming().ratingCount == existing().ratingCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'shortDescription', 'description', 'categoryId', 'categoryName',
+              'iconUrl', 'apkUrl', 'sha256', 'signingCertSha256', 'versionName', 'versionCode',
+              'fileSizeBytes', 'minAndroidVersion', 'minSdk', 'permissions', 'screenshotUrls',
+              'changelog', 'status', 'securityStatus', 'hasBeta', 'betaVersionName',
+              'betaVersionCode', 'betaApkUrl', 'betaSha256', 'tags', 'updatedAt'
+            ])
+          ) ||
+          (
+            // Signed-in user recording a download increment on an APPROVED app
+            existing().status == 'APPROVED' &&
+            incoming().downloadCount == existing().downloadCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['downloadCount', 'updatedAt'])
+          ) ||
+          (
+            // Signed-in user updating aggregate rating summary on an APPROVED app
+            existing().status == 'APPROVED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ratingAvg', 'ratingCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(appId) && (
+        isSuperAdmin() ||
+        (isSignedIn() && existing().developerId == request.auth.uid && existing().status in ['DRAFT', 'REJECTED'])
+      );
+
+      match /versions/{versionId} {
+        allow get: if isValidId(versionId) && (
+          existing().appStatus == 'APPROVED' ||
+          isSuperAdmin() ||
+          (isSignedIn() && existing().developerId == request.auth.uid)
+        );
+        allow list: if existing().appStatus == 'APPROVED' ||
+          isSuperAdmin() ||
+          (isSignedIn() && existing().developerId == request.auth.uid);
+        allow create: if isValidId(versionId) && isSignedIn() &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidAppVersion(incoming()) &&
+          (isSuperAdmin() || (incoming().developerId == request.auth.uid && incoming().appStatus in ['DRAFT', 'PENDING']));
+        allow update: if isValidId(versionId) && isSignedIn() &&
+          isValidAppVersion(incoming()) &&
+          incoming().developerId == existing().developerId &&
+          incoming().createdAt == existing().createdAt &&
+          (isSuperAdmin() || (existing().developerId == request.auth.uid && incoming().appStatus in ['DRAFT', 'PENDING']));
+        allow delete: if isValidId(versionId) && (isSuperAdmin() || (isSignedIn() && existing().developerId == request.auth.uid));
+      }
+
+      match /screenshots/{screenshotId} {
+        allow get: if isValidId(screenshotId) && (
+          existing().appStatus == 'APPROVED' ||
+          isSuperAdmin() ||
+          (isSignedIn() && existing().developerId == request.auth.uid)
+        );
+        allow list: if existing().appStatus == 'APPROVED' ||
+          isSuperAdmin() ||
+          (isSignedIn() && existing().developerId == request.auth.uid);
+        allow create, update: if isValidId(screenshotId) && isSignedIn() &&
+          (isSuperAdmin() || incoming().developerId == request.auth.uid);
+        allow delete: if isValidId(screenshotId) && (isSuperAdmin() || (isSignedIn() && existing().developerId == request.auth.uid));
+      }
+
+      match /reviews/{reviewId} {
+        allow get: if isValidId(reviewId) && (
+          existing().moderatedHidden == false ||
+          isSuperAdmin() ||
+          (isSignedIn() && existing().userId == request.auth.uid)
+        );
+        allow list: if existing().moderatedHidden == false ||
+          isSuperAdmin() ||
+          (isSignedIn() && existing().userId == request.auth.uid);
+        allow create: if isValidId(reviewId) &&
+          isOwner(reviewId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().moderatedHidden == false &&
+          incoming().reportedCount == 0 &&
+          isValidTimestamp(incoming().createdAt) &&
+          isValidTimestamp(incoming().updatedAt) &&
+          isValidReview(incoming());
+        allow update: if isValidId(reviewId) &&
+          isSignedIn() &&
+          isValidReview(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isValidTimestamp(incoming().updatedAt) && (
+            isSuperAdmin() ||
+            (
+              existing().userId == request.auth.uid &&
+              incoming().moderatedHidden == existing().moderatedHidden &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'updatedAt'])
+            ) ||
+            (
+              incoming().reportedCount == existing().reportedCount + 1 &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['reportedCount', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(reviewId) && (isSuperAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      }
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().active == true || isSuperAdmin());
+      allow list: if existing().active == true || isSuperAdmin();
+      allow create, update: if isValidId(categoryId) && isSuperAdmin() && isValidCategory(incoming());
+      allow delete: if isValidId(categoryId) && isSuperAdmin();
+    }
+
+    match /collections/{collectionId} {
+      allow get: if isValidId(collectionId) && (existing().active == true || isSuperAdmin());
+      allow list: if existing().active == true || isSuperAdmin();
+      allow create, update, delete: if isValidId(collectionId) && isSuperAdmin();
+    }
+
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().active == true || isSuperAdmin());
+      allow list: if existing().active == true || isSuperAdmin();
+      allow create, update, delete: if isValidId(bannerId) && isSuperAdmin();
+    }
+
+    match /featured_apps/{featuredId} {
+      allow get: if isValidId(featuredId) && (existing().active == true || isSuperAdmin());
+      allow list: if existing().active == true || isSuperAdmin();
+      allow create, update, delete: if isValidId(featuredId) && isSuperAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (existing().active == true || isSuperAdmin());
+      allow list: if existing().active == true || isSuperAdmin();
+      allow create, update, delete: if isValidId(announcementId) && isSuperAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isSuperAdmin() || (isSignedIn() && existing().reporterId == request.auth.uid));
+      allow list: if isSuperAdmin() || (isSignedIn() && existing().reporterId == request.auth.uid);
+      allow create: if isValidId(reportId) &&
+        isSignedIn() &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidReport(incoming());
+      allow update: if isValidId(reportId) && isSuperAdmin() &&
+        isValidReport(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isValidId(reportId) && isSuperAdmin();
+    }
+
+    match /admin_actions/{actionId} {
+      allow get: if isValidId(actionId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(actionId) &&
+        isSuperAdmin() &&
+        incoming().adminId == request.auth.uid &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidAdminAction(incoming());
+      allow update, delete: if false;
+    }
+
+    match /platform_settings/{settingId} {
+      allow get: if isValidId(settingId) && (isSignedIn() || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isValidId(settingId) && isSuperAdmin();
+    }
+
+    match /tariff_plans/{planId} {
+      allow get: if isValidId(planId) && (existing().active == true || isSuperAdmin());
+      allow list: if existing().active == true || isSuperAdmin();
+      allow create, update: if isValidId(planId) && isSuperAdmin() && isValidTariffPlan(incoming());
+      allow delete: if isValidId(planId) && isSuperAdmin();
+    }
+
+    match /store_releases/{releaseId} {
+      allow get: if isValidId(releaseId) && (existing().active == true || isSuperAdmin());
+      allow list: if existing().active == true || isSuperAdmin();
+      allow create, update, delete: if isValidId(releaseId) && isSuperAdmin();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ITKODERS Store",
+  "description": "Free native Android app marketplace in Uzbek (Latin), Russian, English, and Tajik with developer submissions, verified APK downloads, Super Admin moderation, and AI assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
