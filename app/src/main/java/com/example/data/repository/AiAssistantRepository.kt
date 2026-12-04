@@ -94,6 +94,16 @@ class AiAssistantRepository {
         return false
     }
 
+    private fun isPermissionDenied(e: Exception): Boolean {
+        val message = e.message.orEmpty().lowercase()
+        return "permission denied" in message ||
+            "permission_denied" in message ||
+            Regex("\\b403\\b").containsMatchIn(message)
+    }
+
+    private fun permissionHelpMessage(): String =
+        "ITKODERS AI xizmatiga Firebase tomonidan ruxsat berilmadi. Firebase Console'da AI Logic xizmatini yoqing va App Check bo'limida ushbu test APK uchun Debug tokenni ro'yxatdan o'tkazing. So'ng ilovani qayta oching."
+
     private suspend fun <T> runWithFallback(block: suspend (GenerativeModel) -> T): T {
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
@@ -103,10 +113,22 @@ class AiAssistantRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (isPermissionDenied(e)) {
+                Log.e(TAG, "Firebase AI permission denied. Check AI Logic API and App Check configuration.", e)
+                throw IllegalStateException(permissionHelpMessage(), e)
+            }
             if (!isTransientAiFailure(e)) throw e
             Log.w(TAG, "Primary AI model transient failure; failing over", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        try {
+            return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        } catch (e: Exception) {
+            if (isPermissionDenied(e)) {
+                Log.e(TAG, "Firebase AI fallback permission denied. Check AI Logic API and App Check configuration.", e)
+                throw IllegalStateException(permissionHelpMessage(), e)
+            }
+            throw e
+        }
     }
 
     fun streamAssistantReply(
