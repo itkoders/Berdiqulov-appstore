@@ -9,8 +9,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
-import com.example.data.remote.OperationType
-import com.example.data.remote.handleFirestoreError
+import com.example.data.remote.NeonApi
 import com.example.domain.model.UserProfile
 import com.example.domain.model.UserRole
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -22,28 +21,25 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import com.google.firebase.Timestamp
+import java.util.Date
 
 private const val TAG = "AuthRepository"
 private const val BOOTSTRAPPED_SUPER_ADMIN_EMAIL = "itkoders@gmail.com"
 
 class AuthRepository(
-    private val db: FirebaseFirestore,
+    private val api: NeonApi,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     fun authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -165,92 +161,51 @@ class AuthRepository(
         }
     }
 
-    suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
-        val path = "users/${user.uid}"
-        return try {
-            val docRef = db.collection("users").document(user.uid)
-            val existing = docRef.get().await()
-            if (!existing.exists()) {
-                val payload = mapOf(
-                    "userId" to user.uid,
-                    "displayName" to (user.displayName?.take(80)?.ifBlank { null } ?: "ITKODERS User"),
-                    "email" to (user.email?.take(160) ?: ""),
-                    "photoUrl" to (user.photoUrl?.toString()?.take(512) ?: ""),
-                    "role" to UserRole.USER.name,
-                    "language" to "uz",
-                    "themeMode" to "DARK",
-                    "banned" to false,
-                    "notificationsEnabled" to true,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-                docRef.set(payload).await()
-            } else {
-                docRef.update(
-                    mapOf(
-                        "displayName" to (user.displayName?.take(80)?.ifBlank { null } ?: existing.getString("displayName") ?: "ITKODERS User"),
-                        "email" to (user.email?.take(160) ?: ""),
-                        "photoUrl" to (user.photoUrl?.toString()?.take(512) ?: ""),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
+    suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> = try {
+        val existing=api.records("users").firstOrNull { it.optString("id")==user.uid }
+        val payload=JSONObject()
+            .put("userId",user.uid)
+            .put("displayName",user.displayName?.take(80)?.ifBlank { null } ?: existing?.optString("displayName","ITKODERS User") ?: "ITKODERS User")
+            .put("email",user.email?.take(160) ?: "")
+            .put("photoUrl",user.photoUrl?.toString()?.take(512) ?: "")
+            .put("role",existing?.optString("role","USER") ?: "USER")
+            .put("language",existing?.optString("language","uz") ?: "uz")
+            .put("themeMode",existing?.optString("themeMode","DARK") ?: "DARK")
+            .put("banned",existing?.optBoolean("banned",false) ?: false)
+            .put("notificationsEnabled",existing?.optBoolean("notificationsEnabled",true) ?: true)
+        api.upsert("users",user.uid,payload)
+        Result.success(Unit)
+    } catch(e:CancellationException){throw e}catch(e:Exception){Result.failure(e)}
 
-    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
-        if (userId.isBlank()) {
-            emit(null)
-            return@flow
-        }
-        emitAll(
-            db.collection("users").document(userId)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObject(
-                        UserProfile::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-        )
+    fun observeUserProfile(userId:String):Flow<UserProfile?> = flow {
+        if(userId.isBlank() || auth.currentUser?.uid!=userId){emit(null);return@flow}
+        val j=api.records("users").firstOrNull { it.optString("id")==userId }
+        if(j==null){emit(null);return@flow}
+        val created=runCatching { Timestamp(Date.from(java.time.Instant.parse(j.optString("createdAt")))) }.getOrNull()
+        val updated=runCatching { Timestamp(Date.from(java.time.Instant.parse(j.optString("updatedAt")))) }.getOrNull()
+        emit(UserProfile(
+            id=j.optString("id"),userId=j.optString("userId"),displayName=j.optString("displayName"),
+            email=j.optString("email"),photoUrl=j.optString("photoUrl"),role=j.optString("role","USER"),
+            language=j.optString("language","uz"),themeMode=j.optString("themeMode","DARK"),
+            banned=j.optBoolean("banned"),notificationsEnabled=j.optBoolean("notificationsEnabled",true),
+            createdAt=created,updatedAt=updated
+        ))
     }
 
     suspend fun updateUserProfilePreferences(
-        userId: String,
-        displayName: String? = null,
-        language: String? = null,
-        themeMode: String? = null,
-        notificationsEnabled: Boolean? = null
-    ): Result<Unit> {
-        val path = "users/$userId"
-        return try {
-            val uid = auth.currentUser?.uid
-                ?: error("User must be signed in with Google before updating profile.")
-            check(uid == userId) { "Refusing cross-user profile update" }
-
-            val updates = mutableMapOf<String, Any>(
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            displayName?.take(80)?.takeIf { it.isNotBlank() }?.let { updates["displayName"] = it }
-            language?.let { updates["language"] = it }
-            themeMode?.let { updates["themeMode"] = it }
-            notificationsEnabled?.let { updates["notificationsEnabled"] = it }
-
-            db.collection("users").document(uid).update(updates).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
+        userId:String,displayName:String?=null,language:String?=null,themeMode:String?=null,
+        notificationsEnabled:Boolean?=null
+    ):Result<Unit> = try {
+        val user=auth.currentUser ?: error("Google orqali kiring.")
+        check(user.uid==userId){"Boshqa foydalanuvchi profilini o'zgartirish mumkin emas."}
+        val current=api.records("users").firstOrNull { it.optString("id")==userId } ?: JSONObject().put("userId",userId)
+        displayName?.take(80)?.takeIf { it.isNotBlank() }?.let { current.put("displayName",it) }
+        language?.let { current.put("language",it) }
+        themeMode?.let { current.put("themeMode",it) }
+        notificationsEnabled?.let { current.put("notificationsEnabled",it) }
+        api.upsert("users",userId,current)
+        Result.success(Unit)
+    } catch(e:CancellationException){throw e}catch(e:Exception){Result.failure(e)}
 
     fun signOut(
         credentialManager: CredentialManager,
@@ -278,9 +233,9 @@ class AuthRepository(
         return try {
             withContext(NonCancellable) {
                 try {
-                    db.collection("users").document(uid).delete().await()
+                    api.delete("users",uid)
                 } catch (e: Exception) {
-                    handleFirestoreError(e, OperationType.DELETE, "users/$uid")
+                    Log.w(TAG, "Neon profile cleanup failed: ${e.message}")
                 }
                 user.delete().await()
                 try {
