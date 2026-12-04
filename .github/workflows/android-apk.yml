@@ -24,9 +24,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-      - name: Generate debug signing keystore
+      - name: Restore stable debug signing keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: itkoders-appstore-debug-signing-v1
+      - name: Generate debug signing keystore if missing
         run: |
-          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=ITKODERS APP STORE,O=ITKODERS,C=UZ"
+          fi
+      - name: Print Firebase SHA-1 fingerprint
+        run: |
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA-1:"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK
