@@ -117,15 +117,15 @@ class CatalogRepository(
     suspend fun saveSearchQuery(query:String){val q=query.trim().take(120);if(q.isNotBlank())searchHistoryDao.upsert(LocalSearchHistoryEntity(q,System.currentTimeMillis()))}
     suspend fun deleteSearchQuery(query:String)=searchHistoryDao.deleteQuery(query)
     suspend fun clearSearchHistory()=searchHistoryDao.clearAll()
-    suspend fun submitReview(appId:String,rating:Int,comment:String):Result<Unit>=try{
+    suspend fun submitReview(appId:String,rating:Int,comment:String):Result<Unit> =try{
         api.request("POST","/api/v1/apps/"+URLEncoder.encode(appId,"UTF-8")+"/reviews",JSONObject().put("rating",rating.coerceIn(1,5)).put("comment",comment.trim().take(1000)))
         Result.success(Unit)
     }catch(e:CancellationException){throw e}catch(e:Exception){Result.failure(e)}
-    suspend fun reportReview(appId:String,reviewId:String):Result<Unit>=try{
+    suspend fun reportReview(appId:String,reviewId:String):Result<Unit> =try{
         api.request("POST","/api/v1/reports",JSONObject().put("targetType","REVIEW").put("targetId",reviewId).put("appId",appId).put("reason","REVIEW_REPORT"))
         Result.success(Unit)
     }catch(e:CancellationException){throw e}catch(e:Exception){Result.failure(e)}
-    suspend fun submitReport(targetType:String,targetId:String,appId:String,reason:String,details:String):Result<Unit>=try{
+    suspend fun submitReport(targetType:String,targetId:String,appId:String,reason:String,details:String):Result<Unit> =try{
         api.request("POST","/api/v1/reports",JSONObject().put("targetType",targetType).put("targetId",targetId).put("appId",appId)
             .put("reason",reason.trim().take(120)).put("details",details.trim().take(1000)))
         Result.success(Unit)
