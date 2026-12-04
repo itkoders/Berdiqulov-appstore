@@ -28,6 +28,7 @@ class NeonApi(
                 "POST" -> builder.post(body ?: ByteArray(0).toRequestBody(null))
                 "PUT" -> builder.put(body ?: ByteArray(0).toRequestBody(null))
                 "DELETE" -> builder.delete(body)
+                "PATCH" -> builder.patch(body ?: ByteArray(0).toRequestBody(null))
                 else -> builder.get()
             }
             client.newCall(builder.build()).execute().use { response ->
