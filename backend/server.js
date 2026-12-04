@@ -235,8 +235,8 @@ app.post('/api/v1/developer/apps', requireAuth, requireDatabase, async (req, res
 
 // Generic Neon-backed records for user data, catalog configuration and admin operations.
 const USER_COLLECTIONS = new Set(['users','favorites','favorite_folders','notifications','downloads']);
-const ADMIN_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','reports','admin_actions','store_releases']);
-const PUBLIC_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','store_releases']);
+const ADMIN_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','reports','admin_actions','store_releases','app_versions']);
+const PUBLIC_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','store_releases','app_versions']);
 const cleanRecordId = value => String(value || '').trim().slice(0,180);
 
 
@@ -254,6 +254,22 @@ app.get('/api/v1/public/developers',requireDatabase,async(_req,res)=>{
     const r=await pool.query("SELECT firebase_uid AS user_id,studio_name,bio,website,support_email,logo_url,approval_status,assigned_plan_id,verified,suspended,total_downloads,average_rating,app_count,created_at,updated_at FROM store_developers WHERE verified=TRUE AND suspended=FALSE ORDER BY total_downloads DESC LIMIT 100");
     return res.json({developers:r.rows});
   } catch(err){return res.status(500).json({error:'Could not load developers'});}
+});
+
+
+app.get('/api/v1/apps/:id/versions',requireDatabase,async(req,res)=>{
+  try{
+    const r=await pool.query("SELECT record_id AS id,data,created_at FROM store_records WHERE collection_name='app_versions' AND data->>'appId'=$1 AND data->>'appStatus'='APPROVED' ORDER BY created_at DESC LIMIT 100",[String(req.params.id)]);
+    return res.json({versions:r.rows.map(x=>({id:x.id,...x.data,createdAt:x.created_at}))});
+  }catch(err){return res.status(500).json({error:'Could not load app versions'});}
+});
+app.post('/api/v1/admin/users/:uid/notifications',requireAuth,requireSuperAdmin,requireDatabase,async(req,res)=>{
+  const uid=String(req.params.uid), id=crypto.randomUUID(), b=req.body||{};
+  const data={userId:uid,type:String(b.type||'ANNOUNCEMENT'),title:String(b.title||'').slice(0,120),body:String(b.body||'').slice(0,600),targetAppId:String(b.targetAppId||''),read:false};
+  try{
+    await pool.query("INSERT INTO store_records(collection_name,record_id,user_id,data) VALUES('notifications',$1,$2,$3::jsonb)",[id,uid,JSON.stringify(data)]);
+    return res.json({ok:true,id});
+  }catch(err){return res.status(500).json({error:'Could not create user notification'});}
 });
 
 app.get('/api/v1/apps/:id/reviews',requireDatabase,async(req,res)=>{
