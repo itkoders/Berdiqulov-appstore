@@ -26,11 +26,7 @@ if (!admin.apps.length) {
   });
 }
 
-const dbId = process.env.FIRESTORE_DATABASE_ID || 'ai-studio-android-itkoders-5602b465-1da1-4fcd-a266-88363b623892';
-const db = admin.firestore();
-if (typeof db.settings === 'function') {
-  db.settings({ databaseId: dbId });
-}
+const db = null; // Firestore is intentionally not used; Neon is the application database.
 
 const upload = multer({
   dest: '/tmp/itkoders_uploads/',
@@ -58,12 +54,8 @@ async function requireSuperAdmin(req, res, next) {
   if (req.user.email && req.user.email.toLowerCase() === SUPER_ADMIN_EMAIL && req.user.email_verified) {
     return next();
   }
-  try {
-    const adminDoc = await db.collection('admins').doc(req.user.uid).get();
-    if (adminDoc.exists && adminDoc.data().active === true) return next();
-  } catch (err) {
-    return res.status(503).json({ error: 'Firebase Admin is not configured for admin verification' });
-  }
+  const allowed = new Set(String(process.env.SUPER_ADMIN_UIDS || '').split(',').map(x => x.trim()).filter(Boolean));
+  if (allowed.has(req.user.uid)) return next();
   return res.status(403).json({ error: 'Super Admin access required' });
 }
 
@@ -238,6 +230,80 @@ app.post('/api/v1/developer/apps', requireAuth, requireDatabase, async (req, res
     console.error('Neon app submission failed:', err);
     return res.status(500).json({ error: 'Neon app submission failed' });
   }
+});
+
+
+// Generic Neon-backed records for user data, catalog configuration and admin operations.
+const USER_COLLECTIONS = new Set(['users','favorites','favorite_folders','notifications','downloads']);
+const ADMIN_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans','reports','admin_actions']);
+const PUBLIC_COLLECTIONS = new Set(['categories','banners','collections','announcements','tariff_plans']);
+const cleanRecordId = value => String(value || '').trim().slice(0,180);
+
+app.get('/api/v1/records/:collection', requireAuth, requireDatabase, async (req,res) => {
+  const collection = String(req.params.collection || '');
+  const isAdmin = req.user.email_verified && String(req.user.email || '').toLowerCase() === SUPER_ADMIN_EMAIL;
+  if (!USER_COLLECTIONS.has(collection) && !ADMIN_COLLECTIONS.has(collection)) return res.status(404).json({error:'Collection not found'});
+  if (ADMIN_COLLECTIONS.has(collection) && !isAdmin) return res.status(403).json({error:'Admin access required'});
+  try {
+    const values=[collection];
+    let sql='SELECT record_id,user_id,data,created_at,updated_at FROM store_records WHERE collection_name=$1';
+    if (USER_COLLECTIONS.has(collection)) { values.push(req.user.uid); sql+=' AND user_id=$2'; }
+    sql+=' ORDER BY updated_at DESC LIMIT 500';
+    const result=await pool.query(sql,values);
+    return res.json({records:result.rows.map(row=>({id:row.record_id,...row.data,createdAt:row.created_at,updatedAt:row.updated_at}))});
+  } catch(err) { return res.status(500).json({error:'Could not load Neon records'}); }
+});
+
+app.put('/api/v1/records/:collection/:id', requireAuth, requireDatabase, async (req,res) => {
+  const collection=String(req.params.collection||''), id=cleanRecordId(req.params.id);
+  const isAdmin=req.user.email_verified && String(req.user.email||'').toLowerCase()===SUPER_ADMIN_EMAIL;
+  if ((!USER_COLLECTIONS.has(collection)&&!ADMIN_COLLECTIONS.has(collection))||!id) return res.status(400).json({error:'Invalid record'});
+  if (ADMIN_COLLECTIONS.has(collection)&&!isAdmin) return res.status(403).json({error:'Admin access required'});
+  const data=req.body?.data && typeof req.body.data==='object' && !Array.isArray(req.body.data) ? req.body.data : req.body;
+  if (!data || typeof data!=='object' || Array.isArray(data)) return res.status(400).json({error:'Record data is required'});
+  const userId=USER_COLLECTIONS.has(collection)?req.user.uid:'';
+  try {
+    const result=await pool.query(
+      `INSERT INTO store_records(collection_name,record_id,user_id,data)
+       VALUES($1,$2,$3,$4::jsonb)
+       ON CONFLICT(collection_name,record_id) DO UPDATE SET data=EXCLUDED.data,updated_at=NOW()
+       WHERE store_records.user_id=EXCLUDED.user_id OR $5=TRUE
+       RETURNING record_id,user_id,data,created_at,updated_at`,
+      [collection,id,userId,JSON.stringify(data),isAdmin]
+    );
+    if(!result.rowCount) return res.status(409).json({error:'Record belongs to another user'});
+    return res.json({record:{id:result.rows[0].record_id,...result.rows[0].data}});
+  } catch(err) { return res.status(500).json({error:'Could not save Neon record'}); }
+});
+
+app.delete('/api/v1/records/:collection/:id', requireAuth, requireDatabase, async (req,res) => {
+  const collection=String(req.params.collection||''), id=cleanRecordId(req.params.id);
+  const isAdmin=req.user.email_verified && String(req.user.email||'').toLowerCase()===SUPER_ADMIN_EMAIL;
+  if ((!USER_COLLECTIONS.has(collection)&&!ADMIN_COLLECTIONS.has(collection))||!id) return res.status(400).json({error:'Invalid record'});
+  if (ADMIN_COLLECTIONS.has(collection)&&!isAdmin) return res.status(403).json({error:'Admin access required'});
+  try {
+    const values=[collection,id];
+    let sql='DELETE FROM store_records WHERE collection_name=$1 AND record_id=$2';
+    if(USER_COLLECTIONS.has(collection)){values.push(req.user.uid);sql+=' AND user_id=$3';}
+    const result=await pool.query(sql,values);
+    return res.json({deleted:result.rowCount>0});
+  } catch(err) { return res.status(500).json({error:'Could not delete Neon record'}); }
+});
+
+app.get('/api/v1/admin/users',requireAuth,requireSuperAdmin,requireDatabase,async(_req,res)=>{
+  try {
+    const r=await pool.query("SELECT record_id AS id,data,created_at,updated_at FROM store_records WHERE collection_name='users' ORDER BY updated_at DESC LIMIT 1000");
+    return res.json({users:r.rows.map(x=>({id:x.id,...x.data,createdAt:x.created_at,updatedAt:x.updated_at}))});
+  } catch(err){return res.status(500).json({error:'Could not load users'});}
+});
+
+app.get('/api/v1/admin/records/:collection',requireAuth,requireSuperAdmin,requireDatabase,async(req,res)=>{
+  const collection=String(req.params.collection||'');
+  if(!ADMIN_COLLECTIONS.has(collection)) return res.status(404).json({error:'Collection not found'});
+  try {
+    const r=await pool.query('SELECT record_id AS id,data,created_at,updated_at FROM store_records WHERE collection_name=$1 ORDER BY updated_at DESC LIMIT 1000',[collection]);
+    return res.json({records:r.rows.map(x=>({id:x.id,...x.data,createdAt:x.created_at,updatedAt:x.updated_at}))});
+  } catch(err){return res.status(500).json({error:'Could not load admin records'});}
 });
 
 // Developer APK upload + ZIP/SHA-256 verification to Firebase Storage.
