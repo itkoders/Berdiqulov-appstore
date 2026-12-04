@@ -58,30 +58,30 @@ class AdminRepository(private val api:NeonApi,private val auth:FirebaseAuth){
         api.upsert("admin_actions",UUID.randomUUID().toString(),JSONObject().put("adminId",u.uid).put("adminEmail",u.email.orEmpty())
             .put("action",action).put("targetType",type).put("targetId",id).put("details",details.take(600)))
     }
-    fun observeAllAppsAdmin(isAdmin:Boolean):Flow<List<MarketplaceApp>>=flow{
+    fun observeAllAppsAdmin(isAdmin:Boolean):Flow<List<MarketplaceApp  >> =flow{
         if(!isAdmin){emit(emptyList());return@flow};admin()
         val a=api.request("GET","/api/v1/admin/apps").optJSONArray("apps")?:JSONArray()
         emit((0 until a.length()).mapNotNull{a.optJSONObject(it)?.let(::app)})
     }
-    fun observeAllUsersAdmin(isAdmin:Boolean):Flow<List<UserProfile>>=flow{
+    fun observeAllUsersAdmin(isAdmin:Boolean):Flow<List<UserProfile  >> =flow{
         if(!isAdmin){emit(emptyList());return@flow};admin()
         val a=api.request("GET","/api/v1/admin/users").optJSONArray("users")?:JSONArray()
         emit((0 until a.length()).mapNotNull{a.optJSONObject(it)?.let(::user)})
     }
-    fun observeAllDevelopersAdmin(isAdmin:Boolean):Flow<List<DeveloperProfile>>=flow{
+    fun observeAllDevelopersAdmin(isAdmin:Boolean):Flow<List<DeveloperProfile  >> =flow{
         if(!isAdmin){emit(emptyList());return@flow};admin()
         val a=api.request("GET","/api/v1/admin/developers").optJSONArray("developers")?:JSONArray()
         emit((0 until a.length()).mapNotNull{a.optJSONObject(it)?.let(::dev)})
     }
-    fun observeAllReportsAdmin(isAdmin:Boolean):Flow<List<MarketplaceReport>>=flow{
+    fun observeAllReportsAdmin(isAdmin:Boolean):Flow<List<MarketplaceReport  >> =flow{
         if(!isAdmin){emit(emptyList());return@flow};admin()
         emit(api.adminRecords("reports").map(::report))
     }
-    fun observeAuditLogsAdmin(isAdmin:Boolean):Flow<List<AdminActionLog>>=flow{
+    fun observeAuditLogsAdmin(isAdmin:Boolean):Flow<List<AdminActionLog  >> =flow{
         if(!isAdmin){emit(emptyList());return@flow};admin()
         emit(api.adminRecords("admin_actions").map(::log))
     }
-    fun observeAllTariffPlansAdmin(isAdmin:Boolean):Flow<List<TariffPlan>>=flow{
+    fun observeAllTariffPlansAdmin(isAdmin:Boolean):Flow<List<TariffPlan  >> =flow{
         if(!isAdmin){emit(emptyList());return@flow};admin()
         emit(api.adminRecords("tariff_plans").map(::plan).sortedBy{it.sortOrder}.ifEmpty{InitialCatalogData.tariffPlans})
     }
