@@ -81,6 +81,14 @@ class AuthRepository(
             onUnauthenticated()
             return
         }
+        // A missing Web OAuth client ID is common in Firebase projects that have not
+        // enabled Google Sign-In yet. Do not pass an empty ID to Credential Manager:
+        // its builder can throw during the first Compose launch and close the app.
+        if (clientId.isBlank()) {
+            Log.w(TAG, "Google auto sign-in skipped: default_web_client_id is empty.")
+            onUnauthenticated()
+            return
+        }
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
             .setServerClientId(clientId)
@@ -122,6 +130,10 @@ class AuthRepository(
             return
         }
 
+        if (clientId.isBlank()) {
+            onAuthError("Google Sign-In yoqilmagan: Firebase loyihasida Web OAuth client ID sozlanmagan.")
+            return
+        }
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(signInOption)
