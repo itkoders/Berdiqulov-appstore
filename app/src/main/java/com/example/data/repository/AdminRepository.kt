@@ -87,6 +87,9 @@ class AdminRepository(private val api:NeonApi,private val auth:FirebaseAuth){
     }
     suspend fun moderateApp(app:MarketplaceApp,newStatus:AppStatus,feedback:String,securityStatus:SecurityStatus=SecurityStatus.VERIFIED):Result<Unit> =runAdmin{
         api.request("POST","/api/v1/admin/moderate-app",JSONObject().put("appId",app.id).put("status",newStatus.name).put("feedback",feedback))
+        if(app.developerId.isNotBlank()) api.request("POST","/api/v1/admin/users/"+enc(app.developerId)+"/notifications",
+            JSONObject().put("type",if(newStatus==AppStatus.APPROVED)"APPROVAL" else "REJECTION")
+                .put("title",app.title+": "+newStatus.name).put("body",feedback))
         audit("MODERATE_APP_"+newStatus.name,"APP",app.id,feedback)
     }
     suspend fun toggleAppSpotlight(appId:String,featured:Boolean,editorChoice:Boolean,appOfTheDay:Boolean):Result<Unit> =runAdmin{
@@ -105,6 +108,10 @@ class AdminRepository(private val api:NeonApi,private val auth:FirebaseAuth){
         api.request("PATCH","/api/v1/admin/developers/"+enc(developerId),JSONObject().put("approvalStatus",approvalStatus.name)
             .put("verified",approvalStatus==CreatorApprovalStatus.APPROVED).put("suspended",false)
             .put("assignedPlanId",assignedPlanId.ifBlank{"plan_starter"}).put("adminNote",adminNote.trim().take(500)))
+        api.request("POST","/api/v1/admin/users/"+enc(developerId)+"/notifications",
+            JSONObject().put("type",if(approvalStatus==CreatorApprovalStatus.APPROVED)"APPROVAL" else "REJECTION")
+                .put("title",if(approvalStatus==CreatorApprovalStatus.APPROVED)"Creator tasdiqlandi" else "Creator arizasi rad etildi")
+                .put("body",adminNote.ifBlank{if(approvalStatus==CreatorApprovalStatus.APPROVED)"Endi ilova joylashingiz mumkin." else "Ma'lumotlarni tekshirib qayta yuboring."}))
         audit("CREATOR_"+approvalStatus.name,"DEVELOPER",developerId,"plan="+assignedPlanId+", note="+adminNote)
     }
     suspend fun saveTariffPlan(plan:TariffPlan):Result<Unit> =runAdmin{
@@ -117,9 +124,14 @@ class AdminRepository(private val api:NeonApi,private val auth:FirebaseAuth){
     }
     suspend fun deleteTariffPlan(planId:String):Result<Unit> =runAdmin{api.delete("tariff_plans",planId);audit("DELETE_TARIFF_PLAN","TARIFF_PLAN",planId,"Deleted")}
     suspend fun publishAppVersionUpdate(app:MarketplaceApp,newVersionName:String,newVersionCode:Long,newApkUrl:String,changelog:String):Result<Unit> =runAdmin{
+        val nextCode=newVersionCode.coerceAtLeast(app.versionCode+1)
+        val cleanUrl=newApkUrl.ifBlank{app.apkUrl}
         api.request("PATCH","/api/v1/admin/apps/"+enc(app.id),JSONObject().put("versionName",newVersionName)
-            .put("versionCode",newVersionCode.coerceAtLeast(app.versionCode+1)).put("apkUrl",newApkUrl.ifBlank{app.apkUrl})
-            .put("changelog",changelog).put("status","APPROVED").put("enabled",true))
+            .put("versionCode",nextCode).put("apkUrl",cleanUrl).put("changelog",changelog).put("status","APPROVED").put("enabled",true))
+        api.upsert("app_versions",app.id+"_"+nextCode,JSONObject().put("appId",app.id).put("developerId",app.developerId)
+            .put("appStatus","APPROVED").put("versionName",newVersionName).put("versionCode",nextCode).put("apkUrl",cleanUrl)
+            .put("sha256",app.sha256).put("signingCertSha256",app.signingCertSha256).put("fileSizeBytes",app.fileSizeBytes)
+            .put("changelog",changelog).put("betaChannel",false))
         audit("PUBLISH_APP_UPDATE","APP",app.id,"v"+newVersionName)
     }
     suspend fun publishStoreRelease(release:StoreReleaseInfo):Result<Unit> =runAdmin{
