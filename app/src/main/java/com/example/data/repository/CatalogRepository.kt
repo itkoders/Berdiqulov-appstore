@@ -96,7 +96,7 @@ class CatalogRepository(
         analyticsAccess=j.optBoolean("analyticsAccess",true),active=j.optBoolean("active",true),sortOrder=j.optLong("sortOrder"),
         createdAt=ts(j,"createdAt"),updatedAt=ts(j,"updatedAt")
     )}.filter{it.active}.sortedBy{it.sortOrder}.ifEmpty{InitialCatalogData.tariffPlans})}.catch{emit(InitialCatalogData.tariffPlans)}
-    fun observeLatestStoreRelease():Flow<StoreReleaseInfo?>=flow{
+    fun observeLatestStoreRelease(): Flow<StoreReleaseInfo?> = flow {
         val j=api.publicRecords("store_releases").firstOrNull()
         emit(j?.let{StoreReleaseInfo(id=it.optString("id","latest"),versionName=it.optString("versionName"),versionCode=it.optLong("versionCode"),
             apkUrl=it.optString("apkUrl"),sha256=it.optString("sha256"),changelog=it.optString("changelog"),fileSizeBytes=it.optLong("fileSizeBytes"),
