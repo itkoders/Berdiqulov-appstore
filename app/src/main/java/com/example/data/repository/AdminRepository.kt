@@ -170,7 +170,7 @@ class AdminRepository(private val api:NeonApi,private val auth:FirebaseAuth){
             .put("createdBy",auth.currentUser?.uid.orEmpty()))
         audit("PUBLISH_ANNOUNCEMENT","ANNOUNCEMENT",id,title)
     }
-    suspend fun syncInitialCatalogToCloud():Result<Int> =runAdmin{
+    suspend fun syncInitialCatalogToCloud():Result<Int> =runAdminValue{
         var count=0
         InitialCatalogData.categories.forEach{c->api.upsert("categories",c.id,JSONObject().put("slug",c.slug).put("nameUz",c.nameUz)
             .put("nameRu",c.nameRu).put("nameEn",c.nameEn).put("nameTg",c.nameTg).put("iconName",c.iconName)
